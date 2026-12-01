@@ -47,6 +47,9 @@ public partial class MainWindowViewModel : ObservableObject
     public ObservableCollection<PatchGroupViewModel> Groups { get; } = [];
     private IEnumerable<PatchItemViewModel> Items => Groups.SelectMany(g => g.Items);
 
+    public string AppVersion { get; } = GitHubUpdateChecker.GetDisplayVersion();
+    public string WindowTitle => $"PoE Redux {AppVersion}";
+
     public PoeGame Game { get; private set; }
 
     public bool IsPoe1

@@ -4,7 +4,7 @@
         xmlns:views="using:PoeRedux.Views"
         x:Class="PoeRedux.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
-        Title="PoE Redux"
+        Title="{Binding WindowTitle}"
         Icon="avares://PoeRedux/Assets/icon.ico"
         Width="1240" Height="800" MinWidth="1120" MinHeight="660"
         WindowStartupLocation="CenterScreen"
@@ -63,6 +63,11 @@
         </Grid>
 
         <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,1">
+          <Border Margin="0,0,10,0" Padding="8,3" CornerRadius="4" VerticalAlignment="Center"
+                  Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1"
+                  IsHitTestVisible="False">
+            <TextBlock Text="{Binding AppVersion}" Classes="muted number" FontSize="12" VerticalAlignment="Center" />
+          </Border>
           <Button Classes="caption" Click="OnMinimizeClick" ToolTip.Tip="Minimize">
             <Path Data="M0,0.5 H10" />
           </Button>
