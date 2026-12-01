@@ -86,6 +86,23 @@ public static class GitHubUpdateChecker
         }
     }
 
+    /// <summary>Returns the display version string (e.g. "v1.4.0-Beta" or "v1.3.0-Stable").</summary>
+    public static string GetDisplayVersion(Assembly? assembly = null)
+    {
+        var target = assembly ?? Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly();
+        var info = target.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(info))
+        {
+            var plus = info.IndexOf('+');
+            var clean = (plus >= 0 ? info[..plus] : info).TrimStart('v', 'V');
+            if (clean.Length > 0)
+                return $"v{clean}";
+        }
+
+        var version = target.GetName().Version;
+        return version != null ? $"v{version.Major}.{version.Minor}.{version.Build}" : "v1.0.0";
+    }
+
     private static string GetCurrentVersion()
     {
         // The app's version, not this library's: the library is built without one.
