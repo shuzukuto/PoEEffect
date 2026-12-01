@@ -555,7 +555,7 @@ public sealed class MtxCatalog
 
     internal static string NormalizeRelPath(string relPath) => relPath.Replace("_", "", StringComparison.Ordinal);
 
-    internal static string StripVersionSuffix(string skillFolder)
+    public static string StripVersionSuffix(string skillFolder)
     {
         string[] suffixes = ["_new", "_02", "_v2", "_2"];
         foreach (var s in suffixes)
@@ -574,7 +574,7 @@ public sealed class MtxCatalog
             list.Add(variant);
     }
 
-    internal static string FormatName(string raw)
+    public static string FormatName(string raw)
     {
         var spaced = raw.Replace('_', ' ').Replace('-', ' ').Trim();
         if (spaced.EndsWith("portal", StringComparison.OrdinalIgnoreCase) && spaced.Length > 6 && !spaced.EndsWith(" portal", StringComparison.OrdinalIgnoreCase))

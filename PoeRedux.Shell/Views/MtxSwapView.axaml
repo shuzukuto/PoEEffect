@@ -28,14 +28,11 @@
         <ComboBox.ItemTemplate>
           <DataTemplate x:DataType="vm:PortalOptionItem">
             <StackPanel Orientation="Horizontal" Spacing="10">
-              <Border Width="28" Height="28" CornerRadius="4" Background="#14161D" ClipToBounds="True" VerticalAlignment="Center">
-                <Image Source="{Binding Icon}" Stretch="Uniform"
-                       IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              <Border Width="28" Height="28" CornerRadius="4" Background="#14161D" ClipToBounds="True" VerticalAlignment="Center"
+                      IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <Image Source="{Binding Icon}" Stretch="Uniform" />
               </Border>
-              <StackPanel VerticalAlignment="Center" Spacing="1">
-                <TextBlock Text="{Binding Name}" />
-                <TextBlock Text="{Binding AoPath}" Classes="muted" FontFamily="{StaticResource PathFont}" FontSize="11.5" />
-              </StackPanel>
+              <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
             </StackPanel>
           </DataTemplate>
         </ComboBox.ItemTemplate>
@@ -49,9 +46,8 @@
             <Image Source="{Binding SelectedPortalIcon}" Stretch="Uniform" />
           </Border>
           <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="3">
-            <TextBlock Text="Selected Portal Override" Classes="group" />
-            <TextBlock Classes="muted" TextWrapping="Wrap" FontFamily="{StaticResource PathFont}"
-                       Text="{Binding SelectedPortalDisplay}" />
+            <TextBlock Text="Selected Portal" Classes="group" />
+            <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="{Binding SelectedPortalDisplay}" />
           </StackPanel>
         </Grid>
       </Border>
@@ -135,14 +131,11 @@
                         IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNotNull}}">
                   <Image Source="{Binding Icon}" Stretch="Uniform" />
                 </Border>
-                <StackPanel Grid.Column="1" Margin="0,0,12,0" Spacing="2" VerticalAlignment="Center">
-                  <TextBlock>
-                    <Run Text="{Binding SkillName}" FontWeight="SemiBold" />
-                    <Run Text="  ->  " />
-                    <Run Text="{Binding VariantName}" Foreground="{StaticResource AccentBrush}" />
-                  </TextBlock>
-                  <TextBlock Text="{Binding TargetKey}" Classes="muted" FontFamily="{StaticResource PathFont}" TextWrapping="Wrap" />
-                </StackPanel>
+                <TextBlock Grid.Column="1" Margin="0,0,12,0" VerticalAlignment="Center" TextWrapping="Wrap">
+                  <Run Text="{Binding SkillName}" FontWeight="SemiBold" />
+                  <Run Text="  ->  " />
+                  <Run Text="{Binding VariantName}" Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold" />
+                </TextBlock>
                 <Button Grid.Column="2" Classes="text"
                         Command="{Binding $parent[UserControl].((vm:MtxSwapViewModel)DataContext).RemoveSkillSwapCommand}"
                         CommandParameter="{Binding}" ToolTip.Tip="Remove skill swap"

@@ -205,8 +205,10 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
         {
             if (string.IsNullOrWhiteSpace(Patch.SelectedPortalAo))
                 return "Default portal (unchanged)";
-            var match = ResolvePortalItem(Patch.SelectedPortalAo);
-            return match is not null ? $"{match.Name} ({match.AoPath})" : Patch.SelectedPortalAo;
+            if (ResolvePortalItem(Patch.SelectedPortalAo) is { } match)
+                return match.Name;
+            var dir = Path.GetFileName(Path.GetDirectoryName(Patch.SelectedPortalAo.TrimEnd('/')));
+            return !string.IsNullOrWhiteSpace(dir) ? MtxCatalog.FormatName(dir) : Path.GetFileNameWithoutExtension(Patch.SelectedPortalAo);
         }
     }
 
@@ -474,12 +476,28 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
         foreach (var (sourceKey, targetKey) in Patch.SkillSwaps.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
             var group = _allSkills.FirstOrDefault(s => s.SourceKey.Equals(sourceKey, StringComparison.Ordinal));
-            var skillName = group?.DisplayName ?? sourceKey;
+            var skillName = group?.DisplayName ?? FormatSkillKey(sourceKey);
             var variant = group?.Variants.FirstOrDefault(v => v.TargetKey.Equals(targetKey, StringComparison.OrdinalIgnoreCase));
-            var variantName = variant?.Name ?? Path.GetFileNameWithoutExtension(targetKey.TrimEnd('/'));
+            var variantName = variant?.Name ?? FormatVariantKey(targetKey);
             var icon = variant?.Icon ?? group?.Icon;
             ActiveSkillSwaps.Add(new SkillSwapEntryViewModel(sourceKey, skillName, variantName, targetKey, icon));
         }
+    }
+
+    private static string FormatSkillKey(string sourceKey)
+    {
+        if (sourceKey.StartsWith("spell:", StringComparison.Ordinal))
+            return MtxCatalog.FormatName(MtxCatalog.StripVersionSuffix(sourceKey["spell:".Length..]));
+        if (sourceKey.StartsWith("timeline:", StringComparison.Ordinal))
+            return MtxCatalog.FormatName(sourceKey["timeline:".Length..]) + " (Animation)";
+        return sourceKey;
+    }
+
+    private static string FormatVariantKey(string targetKey)
+    {
+        var trimmed = targetKey.TrimEnd('/');
+        var name = Path.GetFileNameWithoutExtension(trimmed);
+        return MtxCatalog.FormatName(string.IsNullOrEmpty(name) ? trimmed : name);
     }
 
     private void RefreshCustomSwaps()
