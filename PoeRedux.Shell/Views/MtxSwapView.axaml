@@ -1,11 +1,10 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:PoeRedux.ViewModels"
-             xmlns:svc="using:PoeRedux.Services"
              xmlns:patches="using:PoeRedux.Patches"
              x:Class="PoeRedux.Views.MtxSwapView"
              x:DataType="vm:MtxSwapViewModel">
-  <StackPanel Spacing="22" MaxWidth="620" HorizontalAlignment="Left">
+  <StackPanel Spacing="22" MaxWidth="640" HorizontalAlignment="Left">
 
     <!-- Catalog Status Banner -->
     <TextBlock Classes="muted" TextWrapping="Wrap"
@@ -22,22 +21,40 @@
         </Button>
       </Grid>
 
-      <TextBox Text="{Binding PortalSearch}" PlaceholderText="Filter portals (e.g. Celestial, Innocence, Stygian)..." />
+      <TextBox Text="{Binding PortalSearch}" PlaceholderText="Filter portals (e.g. Celestial, Arctic, Sanctum, Black Hole)..." />
 
       <ComboBox ItemsSource="{Binding FilteredPortals}" SelectedItem="{Binding SelectedPortal}"
                 HorizontalAlignment="Stretch" PlaceholderText="Choose an MTX portal...">
         <ComboBox.ItemTemplate>
-          <DataTemplate x:DataType="svc:PortalMtxOption">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <TextBlock Text="{Binding Name}" />
-              <TextBlock Text="{Binding AoPath}" Classes="muted" FontFamily="{StaticResource PathFont}" />
+          <DataTemplate x:DataType="vm:PortalOptionItem">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Border Width="28" Height="28" CornerRadius="4" Background="#14161D" ClipToBounds="True" VerticalAlignment="Center">
+                <Image Source="{Binding Icon}" Stretch="Uniform"
+                       IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              </Border>
+              <StackPanel VerticalAlignment="Center" Spacing="1">
+                <TextBlock Text="{Binding Name}" />
+                <TextBlock Text="{Binding AoPath}" Classes="muted" FontFamily="{StaticResource PathFont}" FontSize="11.5" />
+              </StackPanel>
             </StackPanel>
           </DataTemplate>
         </ComboBox.ItemTemplate>
       </ComboBox>
 
-      <TextBlock Classes="muted" TextWrapping="Wrap" FontFamily="{StaticResource PathFont}"
-                 Text="{Binding SelectedPortalDisplay, StringFormat='Selected: {0}'}" />
+      <Border Classes="panel" Padding="10,8" IsVisible="{Binding HasSelectedPortal}">
+        <Grid ColumnDefinitions="Auto,12,*">
+          <Border Grid.Column="0" Width="56" Height="56" CornerRadius="5" Background="#0D0F14"
+                  BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" ClipToBounds="True"
+                  IsVisible="{Binding SelectedPortalIcon, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <Image Source="{Binding SelectedPortalIcon}" Stretch="Uniform" />
+          </Border>
+          <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="3">
+            <TextBlock Text="Selected Portal Override" Classes="group" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" FontFamily="{StaticResource PathFont}"
+                       Text="{Binding SelectedPortalDisplay}" />
+          </StackPanel>
+        </Grid>
+      </Border>
     </StackPanel>
 
     <Border Classes="rule" />
@@ -52,8 +69,14 @@
         <ComboBox Grid.Column="0" ItemsSource="{Binding AvailableSkills}" SelectedItem="{Binding SelectedSkillGroup}"
                   HorizontalAlignment="Stretch" PlaceholderText="Skill...">
           <ComboBox.ItemTemplate>
-            <DataTemplate x:DataType="svc:SkillSwapGroup">
-              <TextBlock Text="{Binding DisplayName}" />
+            <DataTemplate x:DataType="vm:SkillGroupItem">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Border Width="24" Height="24" CornerRadius="3" Background="#14161D" ClipToBounds="True" VerticalAlignment="Center"
+                        IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNotNull}}">
+                  <Image Source="{Binding Icon}" Stretch="Uniform" />
+                </Border>
+                <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" />
+              </StackPanel>
             </DataTemplate>
           </ComboBox.ItemTemplate>
         </ComboBox>
@@ -61,8 +84,14 @@
         <ComboBox Grid.Column="2" ItemsSource="{Binding AvailableVariants}" SelectedItem="{Binding SelectedSkillVariant}"
                   HorizontalAlignment="Stretch" PlaceholderText="MTX variant...">
           <ComboBox.ItemTemplate>
-            <DataTemplate x:DataType="svc:SkillMtxVariant">
-              <TextBlock Text="{Binding Name}" />
+            <DataTemplate x:DataType="vm:SkillVariantItem">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Border Width="24" Height="24" CornerRadius="3" Background="#14161D" ClipToBounds="True" VerticalAlignment="Center"
+                        IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNotNull}}">
+                  <Image Source="{Binding Icon}" Stretch="Uniform" />
+                </Border>
+                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+              </StackPanel>
             </DataTemplate>
           </ComboBox.ItemTemplate>
         </ComboBox>
@@ -76,12 +105,37 @@
         </Button>
       </Grid>
 
+      <!-- Live Skill -> Variant Preview Card -->
+      <Border Classes="panel" Padding="10,8" IsVisible="{Binding HasSkillPreview}">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <Border Width="40" Height="40" CornerRadius="4" Background="#0D0F14"
+                  BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" ClipToBounds="True"
+                  IsVisible="{Binding SelectedSkillIcon, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <Image Source="{Binding SelectedSkillIcon}" Stretch="Uniform" />
+          </Border>
+          <TextBlock Text="{Binding SelectedSkillGroup.DisplayName, FallbackValue=''}" VerticalAlignment="Center" FontWeight="SemiBold" />
+          <TextBlock Text="->" Classes="muted" VerticalAlignment="Center" />
+          <Border Width="40" Height="40" CornerRadius="4" Background="#0D0F14"
+                  BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" ClipToBounds="True"
+                  IsVisible="{Binding SelectedVariantIcon, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <Image Source="{Binding SelectedVariantIcon}" Stretch="Uniform" />
+          </Border>
+          <TextBlock Text="{Binding SelectedSkillVariant.Name, FallbackValue=''}" Foreground="{StaticResource AccentBrush}"
+                     VerticalAlignment="Center" FontWeight="SemiBold" />
+        </StackPanel>
+      </Border>
+
       <ItemsControl ItemsSource="{Binding ActiveSkillSwaps}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:SkillSwapEntryViewModel">
             <Border Padding="0,6" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="0,0,0,1">
-              <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Margin="0,0,12,0" Spacing="2">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <Border Grid.Column="0" Width="32" Height="32" CornerRadius="4" Background="#14161D" Margin="0,0,10,0"
+                        ClipToBounds="True" VerticalAlignment="Center"
+                        IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNotNull}}">
+                  <Image Source="{Binding Icon}" Stretch="Uniform" />
+                </Border>
+                <StackPanel Grid.Column="1" Margin="0,0,12,0" Spacing="2" VerticalAlignment="Center">
                   <TextBlock>
                     <Run Text="{Binding SkillName}" FontWeight="SemiBold" />
                     <Run Text="  ->  " />
@@ -89,7 +143,7 @@
                   </TextBlock>
                   <TextBlock Text="{Binding TargetKey}" Classes="muted" FontFamily="{StaticResource PathFont}" TextWrapping="Wrap" />
                 </StackPanel>
-                <Button Grid.Column="1" Classes="text"
+                <Button Grid.Column="2" Classes="text"
                         Command="{Binding $parent[UserControl].((vm:MtxSwapViewModel)DataContext).RemoveSkillSwapCommand}"
                         CommandParameter="{Binding}" ToolTip.Tip="Remove skill swap"
                         AutomationProperties.Name="{Binding SkillName, StringFormat='Remove swap for {0}'}">
@@ -108,7 +162,7 @@
     <StackPanel Spacing="10">
       <TextBlock Classes="group" Text="CUSTOM FILE SWAPS" />
       <TextBlock Classes="muted" TextWrapping="Wrap"
-                 Text="Advanced: overwrite any base visual asset path with another MTX file path (e.g. spell .ao -> MTX .ao)." />
+                 Text="Advanced: overwrite any base visual asset path with another MTX file path (e.g. spell .ao -> MTX .ao, or Unique BodyInt .ao -> MTX BodyInt .ao)." />
 
       <Grid RowDefinitions="Auto,8,Auto" ColumnDefinitions="*,8,Auto">
         <AutoCompleteBox Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3"

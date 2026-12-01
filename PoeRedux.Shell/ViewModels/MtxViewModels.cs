@@ -1,3 +1,4 @@
+using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PoeRedux.Patches;
@@ -122,11 +123,35 @@ public sealed partial class MtxViewModel : FoldersViewModel
     }
 }
 
-public sealed record SkillSwapEntryViewModel(string SourceKey, string SkillName, string VariantName, string TargetKey);
+public sealed record PortalOptionItem(PortalMtxOption Option, Bitmap? Icon)
+{
+    public string Name => Option.Name;
+    public string AoPath => Option.AoPath;
+    public override string ToString() => Name;
+}
+
+public sealed record SkillVariantItem(SkillMtxVariant Variant, Bitmap? Icon)
+{
+    public string Name => Variant.Name;
+    public string TargetKey => Variant.TargetKey;
+    public override string ToString() => Name;
+}
+
+public sealed record SkillGroupItem(SkillSwapGroup Group, Bitmap? Icon, IReadOnlyList<SkillVariantItem> Variants)
+{
+    public string SourceKey => Group.SourceKey;
+    public string DisplayName => Group.DisplayName;
+    public override string ToString() => DisplayName;
+}
+
+public sealed record SkillSwapEntryViewModel(string SourceKey, string SkillName, string VariantName, string TargetKey, Bitmap? Icon = null);
 
 public sealed partial class MtxSwapViewModel : SettingsViewModel
 {
     private readonly Func<string?> _gamePath;
+    private readonly Dictionary<string, Bitmap> _bitmaps = new(StringComparer.Ordinal);
+    private List<PortalOptionItem> _allPortals = [];
+    private List<SkillGroupItem> _allSkills = [];
     private MtxCatalog? _catalog;
     private string? _loadedFor;
     private bool _syncingPortal;
@@ -140,9 +165,9 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
 
     public new MtxSwap Patch { get; }
 
-    public ObservableCollection<PortalMtxOption> FilteredPortals { get; } = [];
-    public ObservableCollection<SkillSwapGroup> AvailableSkills { get; } = [];
-    public ObservableCollection<SkillMtxVariant> AvailableVariants { get; } = [];
+    public ObservableCollection<PortalOptionItem> FilteredPortals { get; } = [];
+    public ObservableCollection<SkillGroupItem> AvailableSkills { get; } = [];
+    public ObservableCollection<SkillVariantItem> AvailableVariants { get; } = [];
     public ObservableCollection<SkillSwapEntryViewModel> ActiveSkillSwaps { get; } = [];
     public ObservableCollection<MtxFileSwap> ActiveCustomSwaps { get; } = [];
     public ObservableCollection<string> BaseEffectSuggestions { get; } = [];
@@ -151,13 +176,13 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
     [ObservableProperty] public partial bool IsLoadingCatalog { get; set; }
     [ObservableProperty] public partial string? CatalogNote { get; set; } = "Select a valid PoE 1 game file above to browse portals and skill MTX.";
     [ObservableProperty] public partial string PortalSearch { get; set; } = "";
-    [ObservableProperty] public partial PortalMtxOption? SelectedPortal { get; set; }
+    [ObservableProperty] public partial PortalOptionItem? SelectedPortal { get; set; }
 
-    [ObservableProperty] public partial SkillSwapGroup? SelectedSkillGroup { get; set; }
+    [ObservableProperty] public partial SkillGroupItem? SelectedSkillGroup { get; set; }
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(AddSkillSwapCommand))]
-    public partial SkillMtxVariant? SelectedSkillVariant { get; set; }
+    public partial SkillVariantItem? SelectedSkillVariant { get; set; }
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(AddCustomSwapCommand))]
@@ -169,16 +194,26 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
 
     public bool HasSelectedPortal => !string.IsNullOrWhiteSpace(Patch.SelectedPortalAo);
 
+    public Bitmap? SelectedPortalIcon => ResolvePortalItem(Patch.SelectedPortalAo)?.Icon;
+    public Bitmap? SelectedSkillIcon => SelectedSkillGroup?.Icon;
+    public Bitmap? SelectedVariantIcon => SelectedSkillVariant?.Icon;
+    public bool HasSkillPreview => SelectedSkillGroup is not null && SelectedSkillVariant is not null;
+
     public string SelectedPortalDisplay
     {
         get
         {
             if (string.IsNullOrWhiteSpace(Patch.SelectedPortalAo))
                 return "Default portal (unchanged)";
-            var match = _catalog?.Portals.FirstOrDefault(p => p.AoPath.Equals(Patch.SelectedPortalAo, StringComparison.OrdinalIgnoreCase));
+            var match = ResolvePortalItem(Patch.SelectedPortalAo);
             return match is not null ? $"{match.Name} ({match.AoPath})" : Patch.SelectedPortalAo;
         }
     }
+
+    private PortalOptionItem? ResolvePortalItem(string? aoPath) =>
+        string.IsNullOrWhiteSpace(aoPath)
+            ? null
+            : _allPortals.FirstOrDefault(p => p.AoPath.Equals(aoPath, StringComparison.OrdinalIgnoreCase));
 
     public override string Summary
     {
@@ -196,7 +231,7 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
 
     partial void OnPortalSearchChanged(string value) => RefreshPortalList();
 
-    partial void OnSelectedPortalChanged(PortalMtxOption? value)
+    partial void OnSelectedPortalChanged(PortalOptionItem? value)
     {
         if (_syncingPortal || value is null)
             return;
@@ -204,16 +239,19 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
             return;
         Patch.SelectedPortalAo = value.AoPath;
         OnPropertyChanged(nameof(HasSelectedPortal));
+        OnPropertyChanged(nameof(SelectedPortalIcon));
         OnPropertyChanged(nameof(SelectedPortalDisplay));
         NotifyChanged();
     }
 
-    partial void OnSelectedSkillGroupChanged(SkillSwapGroup? value)
+    partial void OnSelectedSkillGroupChanged(SkillGroupItem? value)
     {
         AvailableVariants.Clear();
+        OnPropertyChanged(nameof(SelectedSkillIcon));
         if (value is null)
         {
             SelectedSkillVariant = null;
+            OnPropertyChanged(nameof(HasSkillPreview));
             return;
         }
         foreach (var variant in value.Variants)
@@ -224,6 +262,15 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
                 ?? value.Variants.FirstOrDefault();
         else
             SelectedSkillVariant = value.Variants.FirstOrDefault();
+
+        OnPropertyChanged(nameof(SelectedVariantIcon));
+        OnPropertyChanged(nameof(HasSkillPreview));
+    }
+
+    partial void OnSelectedSkillVariantChanged(SkillVariantItem? value)
+    {
+        OnPropertyChanged(nameof(SelectedVariantIcon));
+        OnPropertyChanged(nameof(HasSkillPreview));
     }
 
     [RelayCommand]
@@ -242,6 +289,7 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
             _syncingPortal = false;
         }
         OnPropertyChanged(nameof(HasSelectedPortal));
+        OnPropertyChanged(nameof(SelectedPortalIcon));
         OnPropertyChanged(nameof(SelectedPortalDisplay));
         NotifyChanged();
     }
@@ -306,6 +354,7 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
     {
         SyncSelectedPortal();
         OnPropertyChanged(nameof(HasSelectedPortal));
+        OnPropertyChanged(nameof(SelectedPortalIcon));
         OnPropertyChanged(nameof(SelectedPortalDisplay));
         RefreshSkillSwaps();
         RefreshCustomSwaps();
@@ -323,12 +372,32 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
             return;
 
         IsLoadingCatalog = true;
-        CatalogNote = "Scanning GGPK for portals, skill effects and timelines…";
+        CatalogNote = "Scanning GGPK for portals, skill effects and icons…";
         try
         {
             var catalog = await Task.Run(() => MtxCatalog.Load(path));
             _catalog = catalog;
             _loadedFor = path;
+
+            foreach (var bmp in _bitmaps.Values)
+                bmp.Dispose();
+            _bitmaps.Clear();
+            foreach (var (iconPath, dds) in catalog.Icons)
+                _bitmaps[iconPath] = DdsBitmapLoader.ToBitmap(dds);
+
+            Bitmap? IconOf(string? iconPath) =>
+                iconPath is not null && _bitmaps.TryGetValue(iconPath, out var b) ? b : null;
+
+            _allPortals = catalog.Portals
+                .Select(p => new PortalOptionItem(p, IconOf(p.IconPath)))
+                .ToList();
+
+            _allSkills = catalog.Skills
+                .Select(s => new SkillGroupItem(
+                    s,
+                    IconOf(s.IconPath),
+                    s.Variants.Select(v => new SkillVariantItem(v, IconOf(v.IconPath))).ToList()))
+                .ToList();
 
             BaseEffectSuggestions.Clear();
             foreach (var p in catalog.BaseEffectPaths)
@@ -339,13 +408,13 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
                 MtxPathSuggestions.Add(p);
 
             AvailableSkills.Clear();
-            foreach (var skill in catalog.Skills)
+            foreach (var skill in _allSkills)
                 AvailableSkills.Add(skill);
             SelectedSkillGroup = AvailableSkills.FirstOrDefault();
 
             RefreshPortalList();
             Reload();
-            CatalogNote = $"{catalog.Portals.Count} portals, {catalog.Skills.Count} swappable skills detected.";
+            CatalogNote = $"{catalog.Portals.Count} portals, {catalog.Skills.Count} swappable skills ({_bitmaps.Count} icons loaded).";
         }
         catch (Exception e)
         {
@@ -363,10 +432,10 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
         try
         {
             FilteredPortals.Clear();
-            if (_catalog is null)
+            if (_allPortals.Count == 0)
                 return;
             var q = PortalSearch.Trim();
-            foreach (var portal in _catalog.Portals)
+            foreach (var portal in _allPortals)
             {
                 if (q.Length == 0
                     || portal.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
@@ -404,11 +473,12 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
         ActiveSkillSwaps.Clear();
         foreach (var (sourceKey, targetKey) in Patch.SkillSwaps.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
-            var group = _catalog?.Skills.FirstOrDefault(s => s.SourceKey.Equals(sourceKey, StringComparison.Ordinal));
+            var group = _allSkills.FirstOrDefault(s => s.SourceKey.Equals(sourceKey, StringComparison.Ordinal));
             var skillName = group?.DisplayName ?? sourceKey;
-            var variantName = group?.Variants.FirstOrDefault(v => v.TargetKey.Equals(targetKey, StringComparison.OrdinalIgnoreCase))?.Name
-                ?? Path.GetFileNameWithoutExtension(targetKey.TrimEnd('/'));
-            ActiveSkillSwaps.Add(new SkillSwapEntryViewModel(sourceKey, skillName, variantName, targetKey));
+            var variant = group?.Variants.FirstOrDefault(v => v.TargetKey.Equals(targetKey, StringComparison.OrdinalIgnoreCase));
+            var variantName = variant?.Name ?? Path.GetFileNameWithoutExtension(targetKey.TrimEnd('/'));
+            var icon = variant?.Icon ?? group?.Icon;
+            ActiveSkillSwaps.Add(new SkillSwapEntryViewModel(sourceKey, skillName, variantName, targetKey, icon));
         }
     }
 

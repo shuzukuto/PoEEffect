@@ -19,10 +19,14 @@ public sealed record MtxFileSwap(string SourcePath, string TargetPath);
 /// </summary>
 public class MtxSwap : IPatch, IPatchSettings
 {
-    private const string DefaultPortalAo = "Metadata/Effects/Spells/portal/portal2.ao";
-    private static readonly Regex PortalAnimatedObject = new(
-        @"animated_object\s*=\s*""[^""]*""",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly string[] DefaultTownPortalAos =
+    [
+        "metadata/effects/spells/portal/portal2.ao",
+        "metadata/effects/spells/portal/town_portal.ao",
+        "metadata/effects/spells/portal/portal.ao",
+    ];
+
+    private const string DefaultMapPortalAo = "metadata/effects/spells/portal/portal2maproom.ao";
 
     public string Id => "mtx-swap";
     public string Name => "MTX Swapper";
@@ -48,24 +52,16 @@ public class MtxSwap : IPatch, IPatchSettings
         if (!HasAnySwap)
             return;
 
-        // 1. Default portal swap in portalbase.ot
-        if (!string.IsNullOrWhiteSpace(SelectedPortalAo))
-        {
-            var portalTarget = GameTree.FindFile(root, SelectedPortalAo.Trim());
-            var portalBase = GameTree.FindFile(root, "metadata/miscellaneousobjects/portalbase.ot");
-            if (portalTarget is not null && portalBase is not null)
-            {
-                var replacementPath = portalTarget.Record.Path;
-                plan.Add(portalBase, Utf16.Edit(text => ReplacePortalAo(text, replacementPath)));
-            }
-        }
-
         // Open backup read-only if needed so we copy unstripped original MTX bytes even if Mtx cleaner ran before.
         BackupStore? backup = null;
         try
         {
-            if ((SkillSwaps.Count > 0 || CustomSwaps.Count > 0) && BackupStore.HasBackup(PoeGame.PoE1))
+            if (HasAnySwap && BackupStore.HasBackup(PoeGame.PoE1))
                 backup = BackupStore.Open(PoeGame.PoE1);
+
+            // 1. Default portal swap: replace base portal .ao files directly with the selected MTX portal .ao.
+            if (!string.IsNullOrWhiteSpace(SelectedPortalAo))
+                CollectPortalSwap(root, plan, SelectedPortalAo.Trim(), backup);
 
             // 2. Skill and timeline swaps
             foreach (var (sourceKey, targetKey) in SkillSwaps)
@@ -93,12 +89,52 @@ public class MtxSwap : IPatch, IPatchSettings
         }
     }
 
-    internal static string? ReplacePortalAo(string text, string targetPortalAo)
+    private static void CollectPortalSwap(DirectoryNode root, PatchPlan plan, string selectedPortalAo, BackupStore? backup)
     {
-        if (!PortalAnimatedObject.IsMatch(text))
+        var normalized = selectedPortalAo.Replace('\\', '/').ToLowerInvariant();
+        var portalTarget = GameTree.FindFile(root, normalized);
+        if (portalTarget is null)
+            return;
+
+        var portalBytes = ReadOriginalOrCurrent(portalTarget.Record, backup);
+        foreach (var basePath in DefaultTownPortalAos)
+        {
+            var basePortal = GameTree.FindFile(root, basePath);
+            if (basePortal is not null && basePortal.Record != portalTarget.Record)
+                plan.Add(basePortal, _ => portalBytes);
+        }
+
+        var mapBase = GameTree.FindFile(root, DefaultMapPortalAo);
+        if (mapBase is not null)
+        {
+            var mapTarget = FindMapPortalTarget(root, normalized) ?? portalTarget;
+            if (mapBase.Record != mapTarget.Record)
+            {
+                var mapBytes = mapTarget == portalTarget ? portalBytes : ReadOriginalOrCurrent(mapTarget.Record, backup);
+                plan.Add(mapBase, _ => mapBytes);
+            }
+        }
+    }
+
+    private static FileNode? FindMapPortalTarget(DirectoryNode root, string portalAoPath)
+    {
+        var dir = Path.GetDirectoryName(portalAoPath)?.Replace('\\', '/');
+        var file = Path.GetFileNameWithoutExtension(portalAoPath);
+        if (string.IsNullOrEmpty(dir))
             return null;
-        var updated = PortalAnimatedObject.Replace(text, $"animated_object = \"{targetPortalAo}\"", 1);
-        return string.Equals(updated, text, StringComparison.Ordinal) ? null : updated;
+
+        string[] candidates =
+        [
+            $"{dir}/{file}_map.ao",
+            $"{dir}/rigmap.ao",
+            $"{dir}/rig_map.ao",
+        ];
+        foreach (var c in candidates)
+        {
+            if (GameTree.FindFile(root, c) is { } hit)
+                return hit;
+        }
+        return null;
     }
 
     private static void CollectSpellSwap(DirectoryNode root, PatchPlan plan, string skill, string mtxPrefix, BackupStore? backup)

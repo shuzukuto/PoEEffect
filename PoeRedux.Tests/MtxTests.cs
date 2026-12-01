@@ -147,8 +147,12 @@ public class MtxTests
     {
         var files = new Dictionary<string, byte[]>
         {
-            ["metadata/miscellaneousobjects/portalbase.ot"] = SyntheticGame.Utf16(SamplePortalBase),
+            ["metadata/effects/spells/portal/portal2.ao"] = SyntheticGame.Utf16("base_portal2"),
+            ["metadata/effects/spells/portal/town_portal.ao"] = SyntheticGame.Utf16("base_town_portal"),
+            ["metadata/effects/spells/portal/portal.ao"] = SyntheticGame.Utf16("base_portal"),
+            ["metadata/effects/spells/portal/portal2maproom.ao"] = SyntheticGame.Utf16("base_maproom"),
             ["metadata/effects/microtransactions/town_portals/celestial/portal.ao"] = SyntheticGame.Utf16(SampleAo),
+            ["metadata/effects/microtransactions/town_portals/celestial/portal_map.ao"] = SyntheticGame.Utf16("celestial_map_portal"),
             ["metadata/effects/spells/cyclone/cyclone.ao"] = SyntheticGame.Utf16("base_cyclone"),
             ["metadata/effects/microtransactions/spells/cyclone_auspicious/cyclone.ao"] = SyntheticGame.Utf16(SampleAo),
             ["metadata/characters/marauder/timelines/flameblast/flameblast.atl"] = SyntheticGame.Utf16("base_atl"),
@@ -178,11 +182,33 @@ public class MtxTests
         Apply(game, cleaner, swap);
 
         var all = game.ReadAll();
-        Assert.Contains("animated_object = \"metadata/effects/microtransactions/town_portals/celestial/portal.ao\"",
-            SyntheticGame.Text(all["metadata/miscellaneousobjects/portalbase.ot"]));
+        Assert.Contains("ParticleEffects", SyntheticGame.Text(all["metadata/effects/spells/portal/portal2.ao"]));
+        Assert.Contains("ParticleEffects", SyntheticGame.Text(all["metadata/effects/spells/portal/town_portal.ao"]));
+        Assert.Contains("ParticleEffects", SyntheticGame.Text(all["metadata/effects/spells/portal/portal.ao"]));
+        Assert.Equal("celestial_map_portal", SyntheticGame.Text(all["metadata/effects/spells/portal/portal2maproom.ao"]));
         Assert.Contains("ParticleEffects", SyntheticGame.Text(all["metadata/effects/spells/cyclone/cyclone.ao"]));
         Assert.Equal("celestial_atl", SyntheticGame.Text(all["metadata/characters/marauder/timelines/flameblast/flameblast.atl"]));
         Assert.Equal("blue_fireball", SyntheticGame.Text(all["metadata/effects/spells/fireball/fireball.epk"]));
+    }
+
+    [Fact]
+    public void DdsReader_DecodesDx10RgbaAndBgra32()
+    {
+        // Minimal 1x1 DX10 DXGI_FORMAT_R8G8B8A8_UNORM (28)
+        var dds = new byte[148 + 4];
+        dds[0] = (byte)'D'; dds[1] = (byte)'D'; dds[2] = (byte)'S'; dds[3] = (byte)' ';
+        BitConverter.TryWriteBytes(dds.AsSpan(12, 4), 1); // height
+        BitConverter.TryWriteBytes(dds.AsSpan(16, 4), 1); // width
+        BitConverter.TryWriteBytes(dds.AsSpan(80, 4), 0x4u); // DDPF_FOURCC
+        dds[84] = (byte)'D'; dds[85] = (byte)'X'; dds[86] = (byte)'1'; dds[87] = (byte)'0';
+        BitConverter.TryWriteBytes(dds.AsSpan(128, 4), 28u); // R8G8B8A8_UNORM
+        dds[148] = 10; dds[149] = 20; dds[150] = 30; dds[151] = 255;
+
+        var img = DdsReader.TryDecode(dds);
+        Assert.NotNull(img);
+        Assert.Equal(1, img.Width);
+        Assert.Equal(1, img.Height);
+        Assert.Equal([10, 20, 30, 255], img.RgbaPixels);
     }
 
     [Fact]
