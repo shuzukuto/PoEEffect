@@ -1,0 +1,216 @@
+using PoeRedux.Models;
+using PoeRedux.Patches;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace PoeRedux.Services;
+
+/// <summary>
+/// What PoE Redux remembers between runs: the selected game, and per game the file, the ticked patches and
+/// each patch's options. Stored as JSON in settings.json alongside the executable (with AppData fallback).
+/// </summary>
+public sealed class AppSettings
+{
+    private const int Version = 1;
+
+    private static string ExeDirectory =>
+        Path.GetDirectoryName(System.Environment.ProcessPath) ?? AppContext.BaseDirectory;
+
+    private static readonly string DefaultFilePath = Path.Combine(ExeDirectory, "settings.json");
+
+    private static readonly string FallbackFilePath = Path.Combine(
+        System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData),
+        "PoeRedux", "settings.json");
+
+    private static readonly string[] LegacyConfigPaths =
+    [
+        Path.Combine(ExeDirectory, "config.json"),
+        Path.Combine(
+            System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData),
+            "PoeRedux", "config.json"),
+    ];
+
+    public static string FilePath { get; set; } = DefaultFilePath;
+
+    public PoeGame Game { get; set; } = PoeGame.PoE1;
+
+    public Dictionary<PoeGame, GameSettings> Games { get; } = new()
+    {
+        [PoeGame.PoE1] = new GameSettings(),
+        [PoeGame.PoE2] = new GameSettings(),
+    };
+
+    public GameSettings For(PoeGame game) => Games[game];
+
+    /// <summary>Reads the settings file; a missing or unreadable file gives the defaults.</summary>
+    public static AppSettings Load()
+    {
+        var settings = new AppSettings();
+        var pathToRead = ResolveReadPath();
+        if (pathToRead is null)
+        {
+            if (FilePath == DefaultFilePath)
+                TryMigrateLegacyConfig(settings);
+            return settings;
+        }
+        try
+        {
+            if (JsonNode.Parse(File.ReadAllText(pathToRead)) is not JsonObject root)
+                return settings;
+            if (root["game"] is JsonValue g && g.TryGetValue<string>(out var game) && Enum.TryParse<PoeGame>(game, out var parsed))
+                settings.Game = parsed;
+            if (root["games"] is JsonObject games)
+            {
+                foreach (var key in Enum.GetValues<PoeGame>())
+                {
+                    if (games[key.ToString()] is JsonObject saved)
+                        settings.Games[key] = GameSettings.FromJson(saved);
+                }
+            }
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
+        {
+            // Keep the unreadable file for a bug report and start from the defaults.
+            try { File.Copy(pathToRead, pathToRead + ".unreadable", true); } catch (IOException) { }
+        }
+        return settings;
+    }
+
+    public void Save()
+    {
+        var games = new JsonObject();
+        foreach (var (game, settings) in Games)
+            games[game.ToString()] = settings.ToJson();
+        var root = new JsonObject
+        {
+            ["version"] = Version,
+            ["game"] = Game.ToString(),
+            ["games"] = games,
+        };
+        var content = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        try
+        {
+            WriteAtomically(FilePath, content);
+        }
+        catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && FilePath == DefaultFilePath)
+        {
+            WriteAtomically(FallbackFilePath, content);
+        }
+    }
+
+    private static string? ResolveReadPath()
+    {
+        if (File.Exists(FilePath))
+            return FilePath;
+        if (FilePath == DefaultFilePath && File.Exists(FallbackFilePath))
+            return FallbackFilePath;
+        return null;
+    }
+
+    private static void WriteAtomically(string targetPath, string content)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+        var temp = targetPath + ".tmp";
+        File.WriteAllText(temp, content);
+        File.Move(temp, targetPath, true);
+    }
+
+    // Migrates basic settings from v1.2.x config.json if present.
+    private static void TryMigrateLegacyConfig(AppSettings settings)
+    {
+        var legacyPath = LegacyConfigPaths.FirstOrDefault(File.Exists);
+        if (legacyPath is null)
+            return;
+        try
+        {
+            if (JsonNode.Parse(File.ReadAllText(legacyPath)) is not JsonObject root)
+                return;
+            if (root["SelectedGame"] is JsonValue sg && sg.TryGetValue<string>(out var gameStr) && Enum.TryParse<PoeGame>(gameStr, out var game))
+                settings.Game = game;
+            if (root["Poe1GgpkPath"] is JsonValue p1 && p1.TryGetValue<string>(out var path1))
+                settings.For(PoeGame.PoE1).Path = path1;
+            if (root["Poe2GgpkPath"] is JsonValue p2 && p2.TryGetValue<string>(out var path2))
+                settings.For(PoeGame.PoE2).Path = path2;
+            if (root["CameraZoom"] is JsonValue cz && cz.TryGetValue<double>(out var zoom) && double.IsFinite(zoom))
+            {
+                var zoomObj = new JsonObject { ["zoom"] = zoom };
+                settings.For(PoeGame.PoE1).PatchSettings["camera"] = zoomObj;
+                settings.For(PoeGame.PoE2).PatchSettings["camera"] = zoomObj.DeepClone().AsObject();
+            }
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
+        {
+            // Ignore legacy migration errors and start from defaults.
+        }
+    }
+}
+
+public sealed class GameSettings
+{
+    /// <summary>Content.ggpk or _.index.bin.</summary>
+    public string Path { get; set; } = "";
+
+    /// <summary>Ids of the ticked patches, or null when the user never changed the selection.</summary>
+    public HashSet<string>? Selected { get; set; }
+
+    /// <summary>Options per patch id, as <see cref="IPatchSettings.SaveSettings"/> wrote them.</summary>
+    public Dictionary<string, JsonObject> PatchSettings { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Copies the saved options into <paramref name="patches"/>.</summary>
+    public void ApplyTo(IEnumerable<IPatch> patches)
+    {
+        foreach (var patch in patches.OfType<IPatchSettings>())
+        {
+            var id = ((IPatch)patch).Id;
+            if (PatchSettings.TryGetValue(id, out var saved))
+                patch.LoadSettings(saved.DeepClone().AsObject());
+            else
+                patch.ResetSettings();
+        }
+    }
+
+    /// <summary>Takes the options and selection from <paramref name="patches"/>.</summary>
+    public void CaptureFrom(IEnumerable<IPatch> patches, IEnumerable<string> selectedIds)
+    {
+        PatchSettings.Clear();
+        foreach (var patch in patches)
+        {
+            if (patch is IPatchSettings settings && settings.SaveSettings() is { } saved)
+                PatchSettings[patch.Id] = saved;
+        }
+        Selected = selectedIds.ToHashSet(StringComparer.Ordinal);
+    }
+
+    internal JsonObject ToJson()
+    {
+        var json = new JsonObject { ["path"] = Path };
+        if (Selected is not null)
+            json["selected"] = new JsonArray(Selected.Order(StringComparer.Ordinal).Select(s => (JsonNode?)s).ToArray());
+        if (PatchSettings.Count > 0)
+        {
+            var patches = new JsonObject();
+            foreach (var (id, settings) in PatchSettings.OrderBy(p => p.Key, StringComparer.Ordinal))
+                patches[id] = settings.DeepClone();
+            json["patches"] = patches;
+        }
+        return json;
+    }
+
+    internal static GameSettings FromJson(JsonObject json)
+    {
+        var settings = new GameSettings();
+        if (json["path"] is JsonValue p && p.TryGetValue<string>(out var path))
+            settings.Path = path;
+        if (json["selected"] is JsonArray selected)
+            settings.Selected = selected.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var s) ? s : null).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        if (json["patches"] is JsonObject patches)
+        {
+            foreach (var (id, node) in patches)
+            {
+                if (node is JsonObject o)
+                    settings.PatchSettings[id] = o.DeepClone().AsObject();
+            }
+        }
+        return settings;
+    }
+}

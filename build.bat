@@ -19,7 +19,7 @@ if %ERRORLEVEL% neq 0 (
 set "CONFIGURATION=Release"
 set "RUNTIME=win-x64"
 set "OUTPUT_DIR=%~dp0publish"
-set "PROJECT_PATH=%~dp0PoeRedux\PoeRedux.csproj"
+set "PROJECT_PATH=%~dp0PoeRedux.Shell\PoeRedux.Shell.csproj"
 
 echo [INFO] Project: %PROJECT_PATH%
 echo [INFO] Configuration: %CONFIGURATION%

@@ -405,4 +405,6 @@ oo2core/
 publish/
 Exe File/
 config.json
+settings.json
+settings.json.tmp
 
