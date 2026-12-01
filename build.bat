@@ -27,8 +27,8 @@ echo [INFO] Runtime: %RUNTIME%
 echo [INFO] Output: %OUTPUT_DIR%\PoeRedux.exe
 echo.
 
-echo [INFO] Publishing self-contained single-file executable...
-dotnet publish "%PROJECT_PATH%" -c %CONFIGURATION% -r %RUNTIME% --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o "%OUTPUT_DIR%"
+echo [INFO] Publishing self-contained directory build (ReadyToRun, no temp extraction)...
+dotnet publish "%PROJECT_PATH%" -c %CONFIGURATION% -r %RUNTIME% --self-contained true -p:PublishReadyToRun=true -o "%OUTPUT_DIR%"
 set "EXIT_CODE=%ERRORLEVEL%"
 
 if %EXIT_CODE% neq 0 (

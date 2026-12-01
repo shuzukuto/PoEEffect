@@ -91,6 +91,7 @@ public partial class MainWindow : Window, IWindowServices
             e.Cancel = true;
             return;
         }
+        Hide();
         vm.SaveSettings();
     }
 

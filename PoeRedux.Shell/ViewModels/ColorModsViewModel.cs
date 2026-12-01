@@ -18,6 +18,8 @@ public sealed partial class ModGroupViewModel : ObservableObject
         _group = group;
         _changed = changed;
         Color = ToColor(group.Color);
+        Brush = new SolidColorBrush(Color);
+        TintBrush = new SolidColorBrush(Mix(Color, Stage, 0.16));
     }
 
     public string Id => _group.Id;
@@ -29,10 +31,10 @@ public sealed partial class ModGroupViewModel : ObservableObject
     [ObservableProperty]
     public partial int Count { get; set; }
 
-    public IBrush Brush => new SolidColorBrush(Color);
+    public IBrush Brush { get; private set; }
 
     /// <summary>The group color mixed into the stage, as the chip background.</summary>
-    public IBrush TintBrush => new SolidColorBrush(Mix(Color, Stage, 0.16));
+    public IBrush TintBrush { get; private set; }
 
     public string Hex
     {
@@ -47,6 +49,8 @@ public sealed partial class ModGroupViewModel : ObservableObject
     partial void OnColorChanged(Color value)
     {
         _group.Color = new Rgb(value.R, value.G, value.B);
+        Brush = new SolidColorBrush(value);
+        TintBrush = new SolidColorBrush(Mix(value, Stage, 0.16));
         OnPropertyChanged(nameof(Brush));
         OnPropertyChanged(nameof(TintBrush));
         OnPropertyChanged(nameof(Hex));
@@ -125,11 +129,7 @@ public sealed partial class ModLineViewModel : ObservableObject
     }
 }
 
-public sealed class ModCategoryViewModel(string title, IReadOnlyList<ModLineViewModel> lines)
-{
-    public string Title { get; } = title;
-    public IReadOnlyList<ModLineViewModel> Lines { get; } = lines;
-}
+public sealed record ModCategoryHeader(string Title);
 
 public enum LineFilter
 {
@@ -160,7 +160,7 @@ public sealed partial class ColorModsViewModel : SettingsViewModel
     public new ColorMods Patch { get; }
     public IReadOnlyList<ModLineViewModel> Lines { get; }
     public IReadOnlyList<ModGroupViewModel> Groups { get; }
-    public ObservableCollection<ModCategoryViewModel> Categories { get; } = [];
+    public ObservableCollection<object> VisibleItems { get; } = [];
     public ObservableCollection<ModLineViewModel> PreviewLines { get; } = [];
 
     /// <summary>
@@ -222,10 +222,14 @@ public sealed partial class ColorModsViewModel : SettingsViewModel
         var shown = Lines.Where(l =>
             MatchesFilter(l)
             && words.All(w => l.Text.Contains(w, StringComparison.OrdinalIgnoreCase) || l.Key.Contains(w, StringComparison.OrdinalIgnoreCase)));
-        Categories.Clear();
+        VisibleItems.Clear();
         foreach (var category in shown.GroupBy(l => l.Category))
-            Categories.Add(new ModCategoryViewModel(category.Key, category.ToList()));
-        HasNoMatches = Categories.Count == 0;
+        {
+            VisibleItems.Add(new ModCategoryHeader(category.Key));
+            foreach (var line in category)
+                VisibleItems.Add(line);
+        }
+        HasNoMatches = VisibleItems.Count == 0;
         RebuildPreview();
     }
 

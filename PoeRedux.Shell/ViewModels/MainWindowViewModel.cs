@@ -191,16 +191,22 @@ public partial class MainWindowViewModel : ObservableObject
         ApplyCommand.NotifyCanExecuteChanged();
     }
 
-    private void RefreshBackup()
+    private async void RefreshBackup()
     {
+        var game = Game;
         try
         {
-            PatchedFiles = BackupStore.HasBackup(Game) ? BackupStore.Open(Game).PatchedCount : 0;
+            var count = await Task.Run(() => BackupStore.HasBackup(game) ? BackupStore.Open(game).PatchedCount : 0);
+            if (Game == game)
+                PatchedFiles = count;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or System.Text.Json.JsonException)
         {
-            PatchedFiles = 0;
-            Notice = new Notice(NoticeKind.Error, "The backup list cannot be read: " + e.Message);
+            if (Game == game)
+            {
+                PatchedFiles = 0;
+                Notice = new Notice(NoticeKind.Error, "The backup list cannot be read: " + e.Message);
+            }
         }
     }
 

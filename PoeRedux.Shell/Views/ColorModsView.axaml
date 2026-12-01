@@ -52,63 +52,52 @@
             </ComboBox.ItemTemplate>
           </ComboBox>
         </Grid>
-        <ScrollViewer Grid.Row="1" Padding="0,0,12,0">
-          <StackPanel>
-            <TextBlock Classes="secondary" Margin="0,8" IsVisible="{Binding HasNoMatches}"
-                       Text="No mod line matches. Clear the search or show all lines." TextWrapping="Wrap" />
-            <ItemsControl ItemsSource="{Binding Categories}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:ModCategoryViewModel">
-                  <StackPanel Margin="0,4,0,10">
-                    <TextBlock Classes="group" Text="{Binding Title}" Margin="0,0,0,4" />
-                    <ItemsControl ItemsSource="{Binding Lines}">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:ModLineViewModel">
-                          <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,1">
-                            <CheckBox Grid.Column="0" IsChecked="{Binding IsOn}" VerticalAlignment="Center"
-                                      AutomationProperties.Name="{Binding Text}" />
-                            <Button Grid.Column="1" Classes="text" HorizontalAlignment="Stretch"
-                                    HorizontalContentAlignment="Left" Padding="4,4"
-                                    Command="{Binding $parent[UserControl].((vm:ColorModsViewModel)DataContext).SelectLineCommand}"
-                                    CommandParameter="{Binding}">
-                              <TextBlock Text="{Binding Text}" Foreground="{Binding Brush}" TextWrapping="Wrap" />
-                            </Button>
-                            <Button Grid.Column="2" Margin="8,0,0,0" Padding="2" Classes="text" VerticalAlignment="Center"
-                                    ToolTip.Tip="{Binding Group.Name}"
-                                    AutomationProperties.Name="{Binding Group.Name, StringFormat='Group: {0}'}">
-                              <Border Classes="chip small" BorderBrush="{Binding Group.Brush}" Background="{Binding Group.TintBrush}"
->
-                                <TextBlock Text="{Binding Group.Name}" Foreground="{Binding Group.Brush}" />
-                              </Border>
-                              <Button.Flyout>
-                                <Flyout Placement="LeftEdgeAlignedTop">
-                                  <ItemsControl ItemsSource="{Binding Groups}">
-                                    <ItemsControl.ItemTemplate>
-                                      <DataTemplate x:DataType="vm:ModGroupViewModel">
-                                        <Button Classes="text" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                                                Command="{Binding $parent[Button].((vm:ModLineViewModel)DataContext).SetGroupCommand}"
-                                                CommandParameter="{Binding}">
-                                          <StackPanel Orientation="Horizontal" Spacing="10">
-                                            <Border Width="12" Height="12" CornerRadius="2" Background="{Binding Brush}" VerticalAlignment="Center" />
-                                            <TextBlock Text="{Binding Name}" Foreground="{Binding Brush}" FontWeight="SemiBold" />
-                                          </StackPanel>
-                                        </Button>
-                                      </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                  </ItemsControl>
-                                </Flyout>
-                              </Button.Flyout>
-                            </Button>
-                          </Grid>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </StackPanel>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
-        </ScrollViewer>
+        <Panel Grid.Row="1">
+          <TextBlock Classes="secondary" Margin="0,8" IsVisible="{Binding HasNoMatches}" VerticalAlignment="Top"
+                     Text="No mod line matches. Clear the search or show all lines." TextWrapping="Wrap" />
+          <ListBox ItemsSource="{Binding VisibleItems}" Background="Transparent" BorderThickness="0" Padding="0,0,12,0"
+                   AutoScrollToSelectedItem="False">
+            <ListBox.Styles>
+              <Style Selector="ListBoxItem">
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="MinHeight" Value="0" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Focusable" Value="False" />
+              </Style>
+              <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="Transparent" />
+              </Style>
+              <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="Transparent" />
+              </Style>
+            </ListBox.Styles>
+            <ListBox.DataTemplates>
+              <DataTemplate x:DataType="vm:ModCategoryHeader">
+                <TextBlock Classes="group" Text="{Binding Title}" Margin="0,10,0,4" />
+              </DataTemplate>
+              <DataTemplate x:DataType="vm:ModLineViewModel">
+                <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,1">
+                  <CheckBox Grid.Column="0" IsChecked="{Binding IsOn}" VerticalAlignment="Center"
+                            AutomationProperties.Name="{Binding Text}" />
+                  <Button Grid.Column="1" Classes="text" HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Left" Padding="4,4"
+                          Command="{Binding $parent[UserControl].((vm:ColorModsViewModel)DataContext).SelectLineCommand}"
+                          CommandParameter="{Binding}">
+                    <TextBlock Text="{Binding Text}" Foreground="{Binding Brush}" TextWrapping="Wrap" />
+                  </Button>
+                  <Button Grid.Column="2" Margin="8,0,0,0" Padding="2" Classes="text" VerticalAlignment="Center"
+                          Click="OnGroupChipClick"
+                          ToolTip.Tip="{Binding Group.Name}"
+                          AutomationProperties.Name="{Binding Group.Name, StringFormat='Group: {0}'}">
+                    <Border Classes="chip small" BorderBrush="{Binding Group.Brush}" Background="{Binding Group.TintBrush}">
+                      <TextBlock Text="{Binding Group.Name}" Foreground="{Binding Group.Brush}" />
+                    </Border>
+                  </Button>
+                </Grid>
+              </DataTemplate>
+            </ListBox.DataTemplates>
+          </ListBox>
+        </Panel>
       </Grid>
 
       <!-- The preview: lines as the game prints them on the item. -->
