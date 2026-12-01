@@ -31,7 +31,10 @@ public static class PatchCatalog
             new Mtx(),
         ]);
         if (game == PoeGame.PoE1)
+        {
             patches.Add(new Corpse());
+            patches.Add(new MtxSwap());
+        }
         patches.AddRange(
         [
             new Delirium(),

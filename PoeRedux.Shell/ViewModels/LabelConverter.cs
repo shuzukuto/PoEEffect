@@ -1,4 +1,5 @@
 using Avalonia.Data.Converters;
+using PoeRedux.Patches.ModColors;
 using System.Globalization;
 
 namespace PoeRedux.ViewModels;
@@ -13,6 +14,11 @@ public sealed class LabelConverter : IValueConverter
         LineFilter.All => "All lines",
         LineFilter.Colored => "Colored",
         LineFilter.NotColored => "Not colored",
+        LineFilter.Dangerous => ModColorDefaults.Dangerous,
+        LineFilter.Annoying => ModColorDefaults.Annoying,
+        LineFilter.Good => ModColorDefaults.Good,
+        LineFilter.Great => ModColorDefaults.Great,
+        LineFilter.Neutral => ModColorDefaults.Neutral,
         _ => value?.ToString(),
     };
 

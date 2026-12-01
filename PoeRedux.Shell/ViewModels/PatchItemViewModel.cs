@@ -45,6 +45,7 @@ public sealed class PatchGroupViewModel(string title, IReadOnlyList<PatchItemVie
         PatchGroup.Readability => "Readability",
         PatchGroup.MapAndCamera => "Map and camera",
         PatchGroup.VisualNoise => "Visual noise",
+        PatchGroup.Cosmetics => "Cosmetics",
         _ => "Experimental",
     };
 }

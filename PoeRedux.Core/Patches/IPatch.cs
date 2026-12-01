@@ -9,6 +9,7 @@ public enum PatchGroup
     Readability,
     MapAndCamera,
     VisualNoise,
+    Cosmetics,
     Experimental,
 }
 

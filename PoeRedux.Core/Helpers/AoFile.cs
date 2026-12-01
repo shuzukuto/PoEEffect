@@ -11,7 +11,17 @@ internal static class AoFile
     /// Removes the sub-blocks of the top-level client block whose names are not in <paramref name="keep"/>.
     /// With <paramref name="leaveEmptyBlocks"/>, each removed block stays as an empty <c>Name {}</c>.
     /// </summary>
-    public static string StripClientBlocks(string data, IReadOnlySet<string> keep, bool leaveEmptyBlocks)
+    public static string StripClientBlocks(string data, IReadOnlySet<string> keep, bool leaveEmptyBlocks) =>
+        FilterClientBlocks(data, keep.Contains, leaveEmptyBlocks);
+
+    /// <summary>
+    /// Removes the sub-blocks of the top-level client block whose names are in <paramref name="remove"/>.
+    /// With <paramref name="leaveEmptyBlocks"/>, each removed block stays as an empty <c>Name {}</c>.
+    /// </summary>
+    public static string RemoveClientBlocks(string data, IReadOnlySet<string> remove, bool leaveEmptyBlocks) =>
+        FilterClientBlocks(data, name => !remove.Contains(name), leaveEmptyBlocks);
+
+    private static string FilterClientBlocks(string data, Func<string, bool> shouldKeep, bool leaveEmptyBlocks)
     {
         // The client block must not be inside a string, comment or bracketed region.
         if (!FindTopLevelBlock(data, "client", out int clientOpenBrace))
@@ -46,7 +56,7 @@ internal static class AoFile
             // Text before this block: whitespace, comments and so on.
             result.Append(clientBody.AsSpan(pos, nameStart - pos));
 
-            if (keep.Contains(blockName))
+            if (shouldKeep(blockName))
                 result.Append(clientBody.AsSpan(nameStart, blockEnd - nameStart));
             else if (leaveEmptyBlocks)
                 result.Append($"{blockName} {{}}");

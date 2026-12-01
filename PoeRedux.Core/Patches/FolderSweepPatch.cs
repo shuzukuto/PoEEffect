@@ -34,7 +34,7 @@ public abstract class FolderSweepPatch : IPatch, IPatchSettings
     /// <summary>The new content of <paramref name="file"/>.</summary>
     protected abstract FileTransform TransformFor(FileNode file);
 
-    public void Collect(DirectoryNode root, PatchPlan plan)
+    public virtual void Collect(DirectoryNode root, PatchPlan plan)
     {
         foreach (var file in GameTree.FindFiles(GameTree.FindDirectory(root, Root), Extensions.ToArray()))
         {
@@ -44,7 +44,7 @@ public abstract class FolderSweepPatch : IPatch, IPatchSettings
         }
     }
 
-    public JsonObject? SaveSettings()
+    public virtual JsonObject? SaveSettings()
     {
         var defaults = DefaultKept.ToHashSet(StringComparer.Ordinal);
         var added = Kept.Where(k => !defaults.Contains(k)).Select(k => (JsonNode?)k).ToArray();
@@ -57,7 +57,7 @@ public abstract class FolderSweepPatch : IPatch, IPatchSettings
         return settings;
     }
 
-    public void LoadSettings(JsonObject settings)
+    public virtual void LoadSettings(JsonObject settings)
     {
         ResetSettings();
         foreach (var path in Strings(settings["keep"]))
@@ -69,7 +69,7 @@ public abstract class FolderSweepPatch : IPatch, IPatchSettings
             Kept.Remove(path);
     }
 
-    public void ResetSettings()
+    public virtual void ResetSettings()
     {
         Kept.Clear();
         foreach (var path in DefaultKept)

@@ -136,6 +136,11 @@ public enum LineFilter
     All,
     Colored,
     NotColored,
+    Dangerous,
+    Annoying,
+    Good,
+    Great,
+    Neutral,
 }
 
 public sealed partial class ColorModsViewModel : SettingsViewModel
@@ -215,7 +220,7 @@ public sealed partial class ColorModsViewModel : SettingsViewModel
     {
         var words = Search.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var shown = Lines.Where(l =>
-            (Filter == LineFilter.All || l.IsOn == (Filter == LineFilter.Colored))
+            MatchesFilter(l)
             && words.All(w => l.Text.Contains(w, StringComparison.OrdinalIgnoreCase) || l.Key.Contains(w, StringComparison.OrdinalIgnoreCase)));
         Categories.Clear();
         foreach (var category in shown.GroupBy(l => l.Category))
@@ -223,6 +228,19 @@ public sealed partial class ColorModsViewModel : SettingsViewModel
         HasNoMatches = Categories.Count == 0;
         RebuildPreview();
     }
+
+    private bool MatchesFilter(ModLineViewModel line) => Filter switch
+    {
+        LineFilter.All => true,
+        LineFilter.Colored => line.IsOn,
+        LineFilter.NotColored => !line.IsOn,
+        LineFilter.Dangerous => line.IsOn && line.Group.Id == ModColorDefaults.Dangerous,
+        LineFilter.Annoying => line.IsOn && line.Group.Id == ModColorDefaults.Annoying,
+        LineFilter.Good => line.IsOn && line.Group.Id == ModColorDefaults.Good,
+        LineFilter.Great => line.IsOn && line.Group.Id == ModColorDefaults.Great,
+        LineFilter.Neutral => line.IsOn && line.Group.Id == ModColorDefaults.Neutral,
+        _ => true,
+    };
 
     // The tooltip preview: the selected line, then one colored line per group, the way the game prints them.
     private void RebuildPreview()

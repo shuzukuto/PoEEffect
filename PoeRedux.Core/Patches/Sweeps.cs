@@ -1,5 +1,6 @@
 using LibBundle3.Nodes;
 using PoeRedux.Helpers;
+using System.Text.Json.Nodes;
 
 namespace PoeRedux.Patches;
 
@@ -104,18 +105,128 @@ public class Effects : FolderSweepPatch
     protected override FileTransform TransformFor(FileNode file) => Strip;
 }
 
+public enum MtxStripMode
+{
+    Soft,
+    Full,
+}
+
+public sealed record MtxCategory(string Id, string Name, bool DefaultEnabled, string[] Prefixes);
+
 /// <summary>
-/// Removes microtransaction effects: auras, weapon and armour effects, pets, wings, on-kill effects. Portals,
-/// map devices and waypoints stay, so that what you click on stays visible.
+/// Removes microtransaction effects by category (Soft: particles/lights/trails, Full: also meshes/models)
+/// and optionally silences MTX and pet SoundEvents. Portals, map devices, waypoints and hideout stash stay
+/// visible by default.
 /// </summary>
 public class Mtx : FolderSweepPatch
 {
     private static readonly FileTransform Blank = _ => Utf16.WithBom("0");
-    private static readonly FileTransform Strip = Utf16.Edit(text => AoFile.StripClientBlocks(text, Effects.KeepBlocks, leaveEmptyBlocks: false));
+    private static readonly HashSet<string> SoundOnly = ["SoundEvents"];
+
+    private static readonly HashSet<string> SoftKeep =
+    [
+        "ClientAnimationController",
+        "SoundEvents",
+        "BoneGroups",
+        "AnimatedRender",
+        "SkinMesh",
+    ];
+
+    private static readonly HashSet<string> SoftKeepMuted =
+    [
+        "ClientAnimationController",
+        "BoneGroups",
+        "AnimatedRender",
+        "SkinMesh",
+    ];
+
+    private static readonly HashSet<string> FullKeep =
+    [
+        "ClientAnimationController",
+        "SoundEvents",
+        "BoneGroups",
+    ];
+
+    private static readonly HashSet<string> FullKeepMuted =
+    [
+        "ClientAnimationController",
+        "BoneGroups",
+    ];
+
+    private static readonly FileTransform SoftStrip = Utf16.Edit(t => AoFile.StripClientBlocks(t, SoftKeep, leaveEmptyBlocks: false));
+    private static readonly FileTransform SoftStripMuted = Utf16.Edit(t => AoFile.StripClientBlocks(t, SoftKeepMuted, leaveEmptyBlocks: false));
+    private static readonly FileTransform FullStrip = Utf16.Edit(t => AoFile.StripClientBlocks(t, FullKeep, leaveEmptyBlocks: false));
+    private static readonly FileTransform FullStripMuted = Utf16.Edit(t => AoFile.StripClientBlocks(t, FullKeepMuted, leaveEmptyBlocks: false));
+    private static readonly FileTransform MuteSoundOnly = Utf16.Edit(t => AoFile.RemoveClientBlocks(t, SoundOnly, leaveEmptyBlocks: false));
+
+    public static IReadOnlyList<MtxCategory> Categories { get; } =
+    [
+        // Portals must be checked before hideout so hideout/mapdevice matches portals.
+        new("portals", "Portals, Map Devices & Waypoints", false,
+        [
+            "metadata/effects/microtransactions/town_portals/",
+            "metadata/effects/microtransactions/hideout/mapdevice/",
+            "metadata/effects/microtransactions/misc/mapdevice/",
+            "metadata/effects/microtransactions/waypoint/",
+        ]),
+        new("hideout", "Hideout & Stash MTX", false,
+        [
+            "metadata/effects/microtransactions/hideout/",
+            "metadata/effects/microtransactions/playerstash/",
+            "metadata/chests/microtransactions/",
+        ]),
+        new("pets", "Pets", true,
+        [
+            "metadata/effects/microtransactions/pets/",
+            "metadata/pet/",
+        ]),
+        new("wings", "Wings & Capes", true,
+        [
+            "metadata/effects/microtransactions/capes/",
+            "metadata/effects/microtransactions/hipattachments/",
+        ]),
+        new("armour", "Armour & Character FX", true,
+        [
+            "metadata/effects/microtransactions/bodyarmours/",
+            "metadata/effects/microtransactions/head/",
+            "metadata/effects/microtransactions/gloves/",
+            "metadata/effects/microtransactions/boots/",
+            "metadata/effects/microtransactions/characterskin/",
+            "metadata/effects/microtransactions/character_fx/",
+            "metadata/effects/microtransactions/shapeshiftskin/",
+            "metadata/effects/microtransactions/shield/",
+            "metadata/items/microtransactioncharactereffects/",
+        ]),
+        new("auras", "Auras, Charges & Flasks", true,
+        [
+            "metadata/effects/microtransactions/aura/",
+            "metadata/effects/microtransactions/charges/",
+            "metadata/effects/microtransactions/flasks/",
+            "metadata/effects/microtransactions/rings/",
+            "metadata/effects/microtransactions/jewels/",
+        ]),
+        new("weapons", "Weapon FX & Footprints", true,
+        [
+            "metadata/effects/microtransactions/weapon_effects/",
+            "metadata/effects/microtransactions/weapons/",
+            "metadata/effects/microtransactions/foot_prints/",
+            "metadata/items/microtransactionitemeffects/",
+        ]),
+        new("skills", "Skill MTX", true,
+        [
+            "metadata/effects/microtransactions/spells/",
+        ]),
+        new("on_kill", "On-Kill, Level-Up & Sprinting", true,
+        [
+            "metadata/effects/microtransactions/on_kill/",
+            "metadata/effects/microtransactions/char_level_up/",
+            "metadata/effects/microtransactions/sprinting/",
+        ]),
+    ];
 
     public override string Id => "mtx";
     public override string Name => "Microtransactions";
-    public override string Description => "No shop cosmetic effects";
+    public override string Description => "Hide or mute shop cosmetic effects";
     public override PatchGroup Group => PatchGroup.VisualNoise;
     public override string Root => "metadata/effects/microtransactions";
     public override IReadOnlyList<string> Extensions { get; } = [".pet", ".trl", ".ao", ".aoc"];
@@ -129,8 +240,139 @@ public class Mtx : FolderSweepPatch
         "metadata/effects/microtransactions/waypoint",
     ];
 
+    public MtxStripMode Mode { get; set; } = MtxStripMode.Soft;
+    public bool MuteSounds { get; set; }
+    public HashSet<string> DisabledCategories { get; } = new(StringComparer.Ordinal);
+
+    public bool IsCategoryEnabled(string categoryId) => !DisabledCategories.Contains(categoryId);
+
+    public void SetCategoryEnabled(string categoryId, bool enabled)
+    {
+        if (enabled) DisabledCategories.Remove(categoryId);
+        else DisabledCategories.Add(categoryId);
+
+        if (categoryId == "portals")
+        {
+            foreach (var p in DefaultKept)
+            {
+                if (enabled) Kept.Remove(p);
+                else Kept.Add(p);
+            }
+        }
+    }
+
+    public override void Collect(DirectoryNode root, PatchPlan plan)
+    {
+        var visualTransform = (Mode, MuteSounds) switch
+        {
+            (MtxStripMode.Soft, false) => SoftStrip,
+            (MtxStripMode.Soft, true) => SoftStripMuted,
+            (MtxStripMode.Full, false) => FullStrip,
+            _ => FullStripMuted,
+        };
+
+        var roots = new HashSet<string>(StringComparer.Ordinal) { Root };
+        if (IsCategoryEnabled("pets") || MuteSounds)
+            roots.Add("metadata/pet");
+        if (IsCategoryEnabled("armour"))
+            roots.Add("metadata/items/microtransactioncharactereffects");
+        if (IsCategoryEnabled("weapons"))
+            roots.Add("metadata/items/microtransactionitemeffects");
+        if (IsCategoryEnabled("hideout"))
+            roots.Add("metadata/chests/microtransactions");
+
+        var exts = Extensions.ToArray();
+        foreach (var dirRoot in roots)
+        {
+            foreach (var file in GameTree.FindFiles(GameTree.FindDirectory(root, dirRoot), exts))
+            {
+                var path = file.Record.Path;
+                if (Kept.Any(k => path.StartsWith(k, StringComparison.Ordinal)))
+                {
+                    if (MuteSounds && IsAo(file))
+                        plan.Add(file, MuteSoundOnly);
+                    continue;
+                }
+
+                var category = CategoryFor(path);
+                if (category is not null && !IsCategoryEnabled(category.Id))
+                {
+                    if (MuteSounds && category.Id == "pets" && IsAo(file))
+                        plan.Add(file, MuteSoundOnly);
+                    continue;
+                }
+
+                plan.Add(file, IsAo(file) ? visualTransform : Blank);
+            }
+        }
+    }
+
+    private static MtxCategory? CategoryFor(string path)
+    {
+        foreach (var cat in Categories)
+        {
+            foreach (var prefix in cat.Prefixes)
+            {
+                if (path.StartsWith(prefix, StringComparison.Ordinal))
+                    return cat;
+            }
+        }
+        return null;
+    }
+
+    private static bool IsAo(FileNode file) =>
+        file.Name.EndsWith(".ao", StringComparison.OrdinalIgnoreCase)
+        || file.Name.EndsWith(".aoc", StringComparison.OrdinalIgnoreCase);
+
     protected override FileTransform TransformFor(FileNode file) =>
-        file.Name.EndsWith(".ao", StringComparison.OrdinalIgnoreCase) || file.Name.EndsWith(".aoc", StringComparison.OrdinalIgnoreCase)
-            ? Strip
-            : Blank;
+        IsAo(file) ? SoftStrip : Blank;
+
+    public override JsonObject? SaveSettings()
+    {
+        var settings = base.SaveSettings() ?? new JsonObject();
+        if (Mode != MtxStripMode.Soft)
+            settings["mode"] = Mode.ToString();
+        if (MuteSounds)
+            settings["muteSounds"] = true;
+
+        var defaultDisabled = Categories.Where(c => !c.DefaultEnabled).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        if (!DisabledCategories.SetEquals(defaultDisabled))
+            settings["disabledCategories"] = new JsonArray(DisabledCategories.Order(StringComparer.Ordinal).Select(c => (JsonNode?)c).ToArray());
+
+        return settings.Count == 0 ? null : settings;
+    }
+
+    public override void LoadSettings(JsonObject settings)
+    {
+        base.LoadSettings(settings);
+        if (settings["mode"] is JsonValue m && m.TryGetValue<string>(out var modeStr) && Enum.TryParse<MtxStripMode>(modeStr, out var parsedMode))
+            Mode = parsedMode;
+        if (settings["muteSounds"] is JsonValue ms && ms.TryGetValue<bool>(out var mute))
+            MuteSounds = mute;
+        if (settings["disabledCategories"] is JsonArray arr)
+        {
+            var valid = Categories.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+            DisabledCategories.Clear();
+            foreach (var item in arr.OfType<JsonValue>())
+            {
+                if (item.TryGetValue<string>(out var id) && valid.Contains(id))
+                    DisabledCategories.Add(id);
+            }
+            SetCategoryEnabled("portals", !DisabledCategories.Contains("portals"));
+        }
+        else if (DefaultKept.All(p => !Kept.Contains(p)))
+        {
+            DisabledCategories.Remove("portals");
+        }
+    }
+
+    public override void ResetSettings()
+    {
+        base.ResetSettings();
+        Mode = MtxStripMode.Soft;
+        MuteSounds = false;
+        DisabledCategories.Clear();
+        foreach (var cat in Categories.Where(c => !c.DefaultEnabled))
+            DisabledCategories.Add(cat.Id);
+    }
 }

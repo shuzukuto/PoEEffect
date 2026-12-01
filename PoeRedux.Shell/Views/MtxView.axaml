@@ -1,0 +1,96 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PoeRedux.ViewModels"
+             x:Class="PoeRedux.Views.MtxView"
+             x:DataType="vm:MtxViewModel">
+  <StackPanel Spacing="18" MaxWidth="560" HorizontalAlignment="Left">
+
+    <!-- Stripping Mode & Sound Silence -->
+    <StackPanel Spacing="10">
+      <TextBlock Classes="group" Text="STRIP MODE" />
+      <Border Classes="panel" Padding="3" HorizontalAlignment="Left">
+        <StackPanel Orientation="Horizontal" Spacing="2">
+          <RadioButton Classes="segment" GroupName="MtxStripMode" IsChecked="{Binding IsSoftMode}"
+                       Content="Soft (Particles &amp; Lights)"
+                       ToolTip.Tip="Keeps character/pet/wing geometry visible while removing noisy particles, trails and lights" />
+          <RadioButton Classes="segment" GroupName="MtxStripMode" IsChecked="{Binding IsFullMode}"
+                       Content="Full (Hide Models Too)"
+                       ToolTip.Tip="Also strips AnimatedRender and SkinMesh blocks so cosmetics are completely invisible" />
+        </StackPanel>
+      </Border>
+      <Border Padding="0,6" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="0,0,0,1">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Margin="0,0,16,0" Spacing="2">
+            <TextBlock Text="Mute MTX &amp; Pet Sounds" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="Removes SoundEvents from stripped cosmetics and pets (e.g. noisy Goblin Troupe pets) even when pets stay visible." />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="1" IsChecked="{Binding MuteSounds}"
+                        AutomationProperties.Name="Mute MTX and Pet Sounds" />
+        </Grid>
+      </Border>
+    </StackPanel>
+
+    <!-- Granular Category Toggles -->
+    <StackPanel Spacing="4">
+      <TextBlock Classes="group" Text="CATEGORIES TO CLEAN" Margin="0,0,0,4" />
+      <ItemsControl ItemsSource="{Binding Categories}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:MtxCategoryViewModel">
+            <Border Padding="0,6" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="0,0,0,1">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" Margin="0,0,16,0" />
+                <ToggleSwitch Grid.Column="1" IsChecked="{Binding IsEnabled}" AutomationProperties.Name="{Binding Name}" />
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+
+    <!-- Custom Kept Folders (inherited from FoldersViewModel) -->
+    <StackPanel Spacing="10">
+      <TextBlock Classes="group" Text="KEPT FOLDERS (EXEMPTIONS)" />
+      <TextBlock Classes="muted" TextWrapping="Wrap"
+                 Text="Any specific folders listed below stay visually untouched (SoundEvents are still muted if Mute is enabled)." />
+
+      <Grid ColumnDefinitions="*,Auto">
+        <AutoCompleteBox Text="{Binding NewFolder}"
+                         ItemsSource="{Binding Suggestions}"
+                         PlaceholderText="{Binding Root, StringFormat='{}{0}...'}"
+                         FilterMode="Contains"
+                         MinimumPrefixLength="0"
+                         FontFamily="{StaticResource PathFont}"
+                         FontSize="13" />
+        <Button Grid.Column="1" Classes="outline" Margin="8,0,0,0" Command="{Binding AddCommand}"
+                AutomationProperties.Name="Keep folder">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Path Classes="icon" Data="{StaticResource IconPlus}" />
+            <TextBlock Text="Keep" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </Grid>
+
+      <TextBlock Classes="muted" Text="{Binding FolderListNote}" IsVisible="{Binding FolderListNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+      <ItemsControl ItemsSource="{Binding Kept}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="x:String">
+            <Border Padding="0,6" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="0,0,0,1">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{Binding}" FontFamily="{StaticResource PathFont}" FontSize="13"
+                           VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
+                <Button Grid.Column="1" Classes="text" Command="{Binding $parent[UserControl].((vm:MtxViewModel)DataContext).RemoveCommand}"
+                        CommandParameter="{Binding}" ToolTip.Tip="Stop keeping this folder"
+                        AutomationProperties.Name="{Binding, StringFormat='Remove {0}'}">
+                  <Path Classes="icon" Data="{StaticResource IconClose}" />
+                </Button>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+
+  </StackPanel>
+</UserControl>

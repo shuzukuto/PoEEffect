@@ -55,14 +55,14 @@ public static class GameIndex
     }
 
     /// <summary>
-    /// Folders under <paramref name="root"/> in the game, read without changing anything. Used to suggest
-    /// folders to keep. The file is opened for reading and shared, so the game may be running.
+    /// Opens the game index read-only and shared (safe while the game is running), runs <paramref name="read"/>
+    /// after parsing paths, and frees the memory afterwards.
     /// </summary>
-    public static List<string> ListFolders(string path, string root)
+    public static T ReadOnly<T>(string path, Func<LibBundle3.Index, T> read)
     {
         try
         {
-            return ReadFolders(path, root);
+            return OpenReadOnlyAndRun(path, read);
         }
         finally
         {
@@ -71,26 +71,36 @@ public static class GameIndex
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static List<string> ReadFolders(string path, string root)
+    private static T OpenReadOnlyAndRun<T>(string path, Func<LibBundle3.Index, T> read)
     {
-        var prefix = root.TrimEnd('/') + "/";
-        var folders = new SortedSet<string>(StringComparer.Ordinal);
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         if (path.EndsWith(".ggpk", StringComparison.OrdinalIgnoreCase))
         {
             using var ggpk = new BundledGGPK(stream, false, false);
-            Collect(ggpk.Index);
+            ggpk.Index.ParsePaths();
+            return read(ggpk.Index);
         }
-        else
+
+        if (path.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
         {
             using var index = new LibBundle3.Index(stream, false, false, new LibBundle3.DriveBundleFactory(Path.GetDirectoryName(Path.GetFullPath(path))!));
-            Collect(index);
-        }
-        return [.. folders];
-
-        void Collect(LibBundle3.Index index)
-        {
             index.ParsePaths();
+            return read(index);
+        }
+
+        throw new InvalidDataException("The selected file is neither Content.ggpk nor _.index.bin.");
+    }
+
+    /// <summary>
+    /// Folders under <paramref name="root"/> in the game, read without changing anything. Used to suggest
+    /// folders to keep. The file is opened for reading and shared, so the game may be running.
+    /// </summary>
+    public static List<string> ListFolders(string path, string root)
+    {
+        var prefix = root.TrimEnd('/') + "/";
+        return ReadOnly(path, index =>
+        {
+            var folders = new SortedSet<string>(StringComparer.Ordinal);
             foreach (var file in index.Files.Values)
             {
                 if (file.Path is not { } p || !p.StartsWith(prefix, StringComparison.Ordinal))
@@ -98,6 +108,7 @@ public static class GameIndex
                 for (var slash = p.IndexOf('/', prefix.Length); slash > 0; slash = p.IndexOf('/', slash + 1))
                     folders.Add(p[..slash]);
             }
-        }
+            return folders.ToList();
+        });
     }
 }

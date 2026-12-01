@@ -1,0 +1,164 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PoeRedux.ViewModels"
+             xmlns:svc="using:PoeRedux.Services"
+             xmlns:patches="using:PoeRedux.Patches"
+             x:Class="PoeRedux.Views.MtxSwapView"
+             x:DataType="vm:MtxSwapViewModel">
+  <StackPanel Spacing="22" MaxWidth="620" HorizontalAlignment="Left">
+
+    <!-- Catalog Status Banner -->
+    <TextBlock Classes="muted" TextWrapping="Wrap"
+               Text="{Binding CatalogNote}"
+               IsVisible="{Binding CatalogNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+    <!-- 1. Default Town & Map Portal Override -->
+    <StackPanel Spacing="8">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Classes="group" Text="DEFAULT TOWN &amp; MAP PORTAL" VerticalAlignment="Center" />
+        <Button Grid.Column="1" Classes="text" Command="{Binding ClearPortalCommand}"
+                IsVisible="{Binding HasSelectedPortal}" ToolTip.Tip="Reset to default game portal">
+          <TextBlock Text="Clear" FontSize="12.5" />
+        </Button>
+      </Grid>
+
+      <TextBox Text="{Binding PortalSearch}" PlaceholderText="Filter portals (e.g. Celestial, Innocence, Stygian)..." />
+
+      <ComboBox ItemsSource="{Binding FilteredPortals}" SelectedItem="{Binding SelectedPortal}"
+                HorizontalAlignment="Stretch" PlaceholderText="Choose an MTX portal...">
+        <ComboBox.ItemTemplate>
+          <DataTemplate x:DataType="svc:PortalMtxOption">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="{Binding Name}" />
+              <TextBlock Text="{Binding AoPath}" Classes="muted" FontFamily="{StaticResource PathFont}" />
+            </StackPanel>
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+
+      <TextBlock Classes="muted" TextWrapping="Wrap" FontFamily="{StaticResource PathFont}"
+                 Text="{Binding SelectedPortalDisplay, StringFormat='Selected: {0}'}" />
+    </StackPanel>
+
+    <Border Classes="rule" />
+
+    <!-- 2. Skill Effect & Character Timeline (.atl) Swaps -->
+    <StackPanel Spacing="10">
+      <TextBlock Classes="group" Text="SKILL EFFECT &amp; TIMELINE SWAPS" />
+      <TextBlock Classes="muted" TextWrapping="Wrap"
+                 Text="Replaces base skill visuals (.ao/.aoc/.epk or character .atl timelines) with matching MTX variants found in your GGPK." />
+
+      <Grid ColumnDefinitions="*,8,*,8,Auto">
+        <ComboBox Grid.Column="0" ItemsSource="{Binding AvailableSkills}" SelectedItem="{Binding SelectedSkillGroup}"
+                  HorizontalAlignment="Stretch" PlaceholderText="Skill...">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="svc:SkillSwapGroup">
+              <TextBlock Text="{Binding DisplayName}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+
+        <ComboBox Grid.Column="2" ItemsSource="{Binding AvailableVariants}" SelectedItem="{Binding SelectedSkillVariant}"
+                  HorizontalAlignment="Stretch" PlaceholderText="MTX variant...">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="svc:SkillMtxVariant">
+              <TextBlock Text="{Binding Name}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+
+        <Button Grid.Column="4" Classes="outline" Command="{Binding AddSkillSwapCommand}"
+                AutomationProperties.Name="Add skill swap">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Path Classes="icon" Data="{StaticResource IconPlus}" />
+            <TextBlock Text="Add" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </Grid>
+
+      <ItemsControl ItemsSource="{Binding ActiveSkillSwaps}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:SkillSwapEntryViewModel">
+            <Border Padding="0,6" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="0,0,0,1">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Margin="0,0,12,0" Spacing="2">
+                  <TextBlock>
+                    <Run Text="{Binding SkillName}" FontWeight="SemiBold" />
+                    <Run Text="  ->  " />
+                    <Run Text="{Binding VariantName}" Foreground="{StaticResource AccentBrush}" />
+                  </TextBlock>
+                  <TextBlock Text="{Binding TargetKey}" Classes="muted" FontFamily="{StaticResource PathFont}" TextWrapping="Wrap" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="text"
+                        Command="{Binding $parent[UserControl].((vm:MtxSwapViewModel)DataContext).RemoveSkillSwapCommand}"
+                        CommandParameter="{Binding}" ToolTip.Tip="Remove skill swap"
+                        AutomationProperties.Name="{Binding SkillName, StringFormat='Remove swap for {0}'}">
+                  <Path Classes="icon" Data="{StaticResource IconClose}" />
+                </Button>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+
+    <Border Classes="rule" />
+
+    <!-- 3. Custom File-to-File Swaps -->
+    <StackPanel Spacing="10">
+      <TextBlock Classes="group" Text="CUSTOM FILE SWAPS" />
+      <TextBlock Classes="muted" TextWrapping="Wrap"
+                 Text="Advanced: overwrite any base visual asset path with another MTX file path (e.g. spell .ao -> MTX .ao)." />
+
+      <Grid RowDefinitions="Auto,8,Auto" ColumnDefinitions="*,8,Auto">
+        <AutoCompleteBox Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3"
+                         Text="{Binding NewSourcePath}"
+                         ItemsSource="{Binding BaseEffectSuggestions}"
+                         PlaceholderText="Source game path (e.g. metadata/effects/spells/...)"
+                         FilterMode="Contains"
+                         MinimumPrefixLength="1"
+                         FontFamily="{StaticResource PathFont}"
+                         FontSize="13" />
+
+        <AutoCompleteBox Grid.Row="2" Grid.Column="0"
+                         Text="{Binding NewTargetPath}"
+                         ItemsSource="{Binding MtxPathSuggestions}"
+                         PlaceholderText="Target MTX path (e.g. metadata/effects/microtransactions/...)"
+                         FilterMode="Contains"
+                         MinimumPrefixLength="1"
+                         FontFamily="{StaticResource PathFont}"
+                         FontSize="13" />
+
+        <Button Grid.Row="2" Grid.Column="2" Classes="outline" Command="{Binding AddCustomSwapCommand}"
+                AutomationProperties.Name="Add custom swap">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Path Classes="icon" Data="{StaticResource IconPlus}" />
+            <TextBlock Text="Add" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </Grid>
+
+      <ItemsControl ItemsSource="{Binding ActiveCustomSwaps}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="patches:MtxFileSwap">
+            <Border Padding="0,6" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="0,0,0,1">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Margin="0,0,12,0" Spacing="2">
+                  <TextBlock Text="{Binding SourcePath}" FontFamily="{StaticResource PathFont}" FontSize="12.5" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding TargetPath, StringFormat='-> {0}'}" Classes="muted" FontFamily="{StaticResource PathFont}" TextWrapping="Wrap" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="text"
+                        Command="{Binding $parent[UserControl].((vm:MtxSwapViewModel)DataContext).RemoveCustomSwapCommand}"
+                        CommandParameter="{Binding}" ToolTip.Tip="Remove custom swap"
+                        AutomationProperties.Name="Remove custom swap">
+                  <Path Classes="icon" Data="{StaticResource IconClose}" />
+                </Button>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+
+  </StackPanel>
+</UserControl>

@@ -47,7 +47,9 @@ public abstract partial class SettingsViewModel : ObservableObject
         Camera camera => new CameraViewModel(camera),
         Minimap minimap => new MinimapViewModel(minimap),
         SwitchPatch switches => new SwitchesViewModel(switches),
+        Mtx mtx => new MtxViewModel(mtx, gamePath),
         FolderSweepPatch folders => new FoldersViewModel(folders, gamePath),
+        MtxSwap mtxSwap => new MtxSwapViewModel(mtxSwap, gamePath),
         _ => new InfoViewModel(patch),
     };
 }
@@ -187,7 +189,7 @@ public sealed class SwitchesViewModel : SettingsViewModel
     }
 }
 
-public sealed partial class FoldersViewModel : SettingsViewModel
+public partial class FoldersViewModel : SettingsViewModel
 {
     private readonly Func<string?> _gamePath;
     private string? _loadedFor;
@@ -196,7 +198,7 @@ public sealed partial class FoldersViewModel : SettingsViewModel
     {
         Patch = patch;
         _gamePath = gamePath;
-        Reload();
+        SyncKept();
     }
 
     public new FolderSweepPatch Patch { get; }
@@ -231,7 +233,9 @@ public sealed partial class FoldersViewModel : SettingsViewModel
         NotifyChanged();
     }
 
-    public override void Reload()
+    public override void Reload() => SyncKept();
+
+    protected void SyncKept()
     {
         Kept.Clear();
         foreach (var folder in Patch.Kept)

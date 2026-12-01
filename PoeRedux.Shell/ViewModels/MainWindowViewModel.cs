@@ -160,8 +160,17 @@ public partial class MainWindowViewModel : ObservableObject
     {
         if (oldValue is not null) oldValue.IsCurrent = false;
         if (newValue is not null) newValue.IsCurrent = true;
-        if (newValue?.Settings is FoldersViewModel folders)
+        LoadDynamicData(newValue?.Settings);
+    }
+
+    partial void OnGamePathChanged(string value) => LoadDynamicData(Current?.Settings);
+
+    private static void LoadDynamicData(SettingsViewModel? settings)
+    {
+        if (settings is FoldersViewModel folders)
             _ = folders.LoadSuggestionsAsync();
+        else if (settings is MtxSwapViewModel mtxSwap)
+            _ = mtxSwap.LoadCatalogAsync();
     }
 
     private void ItemChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
