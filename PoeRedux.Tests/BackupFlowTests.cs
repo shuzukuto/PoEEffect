@@ -156,6 +156,31 @@ public class BackupFlowTests
     }
 
     [Fact]
+    public void LegacyBackup_DoesNotOverwriteCleanUpdatedCsdFile()
+    {
+        var oldCsd = SyntheticGame.Utf16("description\r\n\t1 brequel_currency_fruit_mutated_currency_chance_+%\r\n");
+        var updatedCsd = SyntheticGame.Utf16("description\r\n\t1 map_monsters_life_+%\r\n");
+        var files = new Dictionary<string, byte[]>
+        {
+            ["metadata/statdescriptions/stat_descriptions.csd"] = updatedCsd,
+            ["metadata/environmentsettings/a.env"] = SyntheticGame.Utf16("{\"fog\":1}"),
+        };
+        using var game = new SyntheticGame(files);
+
+        // Simulate a legacy backup zip (no .backup.json) from an older PoE version.
+        Directory.CreateDirectory(game.BackupDirectory);
+        using (var zip = ZipFile.Open(Path.Combine(game.BackupDirectory, "poe1.zip"), ZipArchiveMode.Create))
+        using (var stream = zip.CreateEntry("metadata/statdescriptions/stat_descriptions.csd").Open())
+            stream.Write(oldCsd);
+
+        // Applying another patch (without ColorMods) must NOT downgrade the clean updated .csd file.
+        var applied = Apply(game, new EnvironmentLayers());
+
+        Assert.Equal(1, applied.FilesReplacedByGame);
+        Assert.Equal(updatedCsd, game.ReadAll()["metadata/statdescriptions/stat_descriptions.csd"]);
+    }
+
+    [Fact]
     public void PatchWithoutTargets_IsReported()
     {
         using var game = new SyntheticGame(Files());

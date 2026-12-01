@@ -3,6 +3,7 @@ using LibBundle3.Records;
 using PoeRedux.Models;
 using PoeRedux.Patches;
 using System.Runtime.ExceptionServices;
+using System.Text;
 
 namespace PoeRedux.Services;
 
@@ -214,7 +215,17 @@ public static class PatchRunner
         else if (entry.Legacy && entry.Written.Count == 0)
         {
             // A backup from before hashes were kept: nothing tells PoE Redux's bytes from the game's. As those
-            // versions did, a targeted file is patched as it is, and any other file gets its stored original.
+            // versions did, a targeted file is patched as it is, and any other file gets its stored original,
+            // EXCEPT clean .csd files without <rgb( markup (which indicate the game already updated past the legacy zip).
+            if (item.Planned is null
+                && path.EndsWith(".csd", StringComparison.OrdinalIgnoreCase)
+                && !Encoding.Unicode.GetString(current).Contains("<rgb(", StringComparison.Ordinal))
+            {
+                item.Stale = true;
+                item.Outcome = Outcome.ReplacedByGame;
+                return;
+            }
+
             ours = item.Planned is null;
             source = ours ? store.ReadOriginal(path) : current;
         }
