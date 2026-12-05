@@ -35,6 +35,7 @@ public partial class MainWindowViewModel : ObservableObject
     private readonly AppSettings _settings = AppSettings.Load();
     private List<IPatch> _patches = [];
     private bool _switchingGame;
+    private int _backupRefreshSeq;
 
     public MainWindowViewModel()
     {
@@ -136,7 +137,10 @@ public partial class MainWindowViewModel : ObservableObject
         saved.ApplyTo(_patches);
 
         foreach (var item in Items)
+        {
             item.PropertyChanged -= ItemChanged;
+            item.Settings.Dispose();
+        }
         Groups.Clear();
         foreach (var group in _patches.GroupBy(p => p.Group))
         {
@@ -155,7 +159,7 @@ public partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(IsPoe1));
         OnPropertyChanged(nameof(IsPoe2));
         OnSelectionChanged();
-        RefreshBackup();
+        _ = RefreshBackupAsync();
         _switchingGame = false;
     }
 
@@ -166,7 +170,11 @@ public partial class MainWindowViewModel : ObservableObject
         LoadDynamicData(newValue?.Settings);
     }
 
-    partial void OnGamePathChanged(string value) => LoadDynamicData(Current?.Settings);
+    partial void OnGamePathChanged(string value)
+    {
+        if (PathProblem is null)
+            LoadDynamicData(Current?.Settings);
+    }
 
     private static void LoadDynamicData(SettingsViewModel? settings)
     {
@@ -191,23 +199,30 @@ public partial class MainWindowViewModel : ObservableObject
         ApplyCommand.NotifyCanExecuteChanged();
     }
 
-    private async void RefreshBackup()
+    private async Task RefreshBackupAsync()
     {
         var game = Game;
+        var seq = Interlocked.Increment(ref _backupRefreshSeq);
         try
         {
             var count = await Task.Run(() => BackupStore.HasBackup(game) ? BackupStore.Open(game).PatchedCount : 0);
-            if (Game == game)
+            if (Game == game && seq == _backupRefreshSeq)
                 PatchedFiles = count;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or System.Text.Json.JsonException)
         {
-            if (Game == game)
+            if (Game == game && seq == _backupRefreshSeq)
             {
                 PatchedFiles = 0;
                 Notice = new Notice(NoticeKind.Error, "The backup list cannot be read: " + e.Message);
             }
         }
+    }
+
+    public void Cleanup()
+    {
+        foreach (var item in Items)
+            item.Settings.Dispose();
     }
 
     public void SaveSettings()
@@ -310,7 +325,7 @@ public partial class MainWindowViewModel : ObservableObject
         if (!confirmed)
             return;
         BackupStore.Delete(Game);
-        RefreshBackup();
+        _ = RefreshBackupAsync();
         Notice = new Notice(NoticeKind.Success, "The backup was deleted.");
     }
 
@@ -357,7 +372,7 @@ public partial class MainWindowViewModel : ObservableObject
         {
             IsBusy = false;
             Stage = "";
-            RefreshBackup();
+            _ = RefreshBackupAsync();
         }
     }
 

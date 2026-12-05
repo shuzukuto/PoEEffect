@@ -5,16 +5,18 @@ using PoeRedux.Models;
 using PoeRedux.Services;
 using System.Text;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 
 namespace PoeRedux.Patches;
 
 public sealed record MtxFileSwap(string SourcePath, string TargetPath);
 
+public sealed record MtxGearSwap(string SourceBodyAo, string? TargetBodyAo, string? BackAttachmentAo);
+
 /// <summary>
 /// Client-side cosmetic swapper for PoE 1:
-/// - Default town & map portal replacement via metadata/miscellaneousobjects/portalbase.ot
+/// - Default town &amp; map portal replacement (portal2.ao, town_portal.ao, portal.ao, portal2maproom.ao)
 /// - Skill effect and character timeline (.atl) MTX swaps
+/// - Class-scoped Body Armour skin swap + optional Back Attachment (Wings/Cloak) via AttachedAnimatedObject
 /// - Custom file-to-file visual asset swaps
 /// </summary>
 public class MtxSwap : IPatch, IPatchSettings
@@ -30,14 +32,17 @@ public class MtxSwap : IPatch, IPatchSettings
 
     public string Id => "mtx-swap";
     public string Name => "MTX Swapper";
-    public string Description => "Swap portal, skills or files to MTX";
+    public string Description => "Swap portal, skills, gear or wings to MTX";
     public PatchGroup Group => PatchGroup.Cosmetics;
 
-    /// <summary>Target portal .ao path (lowercase or mixed case) replacing the default portal.</summary>
+    /// <summary>Target portal .ao path (lowercase) replacing the default portal.</summary>
     public string? SelectedPortalAo { get; set; }
 
     /// <summary>Skill swaps keyed by "spell:&lt;skill&gt;" or "timeline:&lt;skill&gt;" -> MTX target folder or .atl file.</summary>
     public Dictionary<string, string> SkillSwaps { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Body armour swaps and/or back attachment (wings/cloak) injections.</summary>
+    public List<MtxGearSwap> GearSwaps { get; } = [];
 
     /// <summary>Explicit source-to-target file swaps (lowercase game paths).</summary>
     public List<MtxFileSwap> CustomSwaps { get; } = [];
@@ -45,7 +50,51 @@ public class MtxSwap : IPatch, IPatchSettings
     public bool HasAnySwap =>
         !string.IsNullOrWhiteSpace(SelectedPortalAo)
         || SkillSwaps.Count > 0
+        || GearSwaps.Count > 0
         || CustomSwaps.Count > 0;
+
+    /// <summary>
+    /// Returns MTX folder prefixes actively referenced by this swapper so the <see cref="Mtx"/> cleaner
+    /// never strips particles/trails needed by your active swaps.
+    /// </summary>
+    public IReadOnlySet<string> GetProtectedPrefixes()
+    {
+        var protectedSet = new HashSet<string>(StringComparer.Ordinal);
+
+        static void AddFolder(HashSet<string> set, string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+                return;
+            var norm = path.Trim().Replace('\\', '/').ToLowerInvariant();
+            if (norm.EndsWith('/'))
+            {
+                set.Add(norm);
+                return;
+            }
+            var slash = norm.LastIndexOf('/');
+            if (slash > 0)
+                set.Add(norm[..(slash + 1)]);
+        }
+
+        AddFolder(protectedSet, SelectedPortalAo);
+
+        foreach (var (sourceKey, targetKey) in SkillSwaps)
+        {
+            if (sourceKey.StartsWith("spell:", StringComparison.Ordinal))
+                AddFolder(protectedSet, targetKey);
+        }
+
+        foreach (var gear in GearSwaps)
+        {
+            AddFolder(protectedSet, gear.TargetBodyAo);
+            AddFolder(protectedSet, gear.BackAttachmentAo);
+        }
+
+        foreach (var custom in CustomSwaps)
+            AddFolder(protectedSet, custom.TargetPath);
+
+        return protectedSet;
+    }
 
     public void Collect(DirectoryNode root, PatchPlan plan)
     {
@@ -56,10 +105,10 @@ public class MtxSwap : IPatch, IPatchSettings
         BackupStore? backup = null;
         try
         {
-            if (HasAnySwap && BackupStore.HasBackup(PoeGame.PoE1))
+            if (BackupStore.HasBackup(PoeGame.PoE1))
                 backup = BackupStore.Open(PoeGame.PoE1);
 
-            // 1. Default portal swap: replace base portal .ao files directly with the selected MTX portal .ao.
+            // 1. Default portal swap
             if (!string.IsNullOrWhiteSpace(SelectedPortalAo))
                 CollectPortalSwap(root, plan, SelectedPortalAo.Trim(), backup);
 
@@ -72,7 +121,11 @@ public class MtxSwap : IPatch, IPatchSettings
                     CollectTimelineSwap(root, plan, sourceKey["timeline:".Length..], targetKey, backup);
             }
 
-            // 3. Explicit custom file swaps
+            // 3. Body armour & Back Attachment (Wings/Cloak) swaps
+            foreach (var gear in GearSwaps)
+                CollectGearSwap(root, plan, gear, backup);
+
+            // 4. Explicit custom file swaps
             foreach (var swap in CustomSwaps)
             {
                 var src = GameTree.FindFile(root, swap.SourcePath);
@@ -147,14 +200,23 @@ public class MtxSwap : IPatch, IPatchSettings
 
         string[] exts = [".ao", ".aoc", ".epk", ".pet", ".trl"];
         var mtxByRelative = new Dictionary<string, FileNode>(StringComparer.Ordinal);
-        var mtxByNormalized = new Dictionary<string, FileNode>(StringComparer.Ordinal);
+        var mtxByNormalizedRel = new Dictionary<string, FileNode>(StringComparer.Ordinal);
+        var mtxByNormalizedName = new Dictionary<string, FileNode?>(StringComparer.Ordinal);
+
         foreach (var f in GameTree.FindFiles(mtxDir, exts))
         {
             if (!f.Record.Path.StartsWith(mtxPrefix, StringComparison.Ordinal))
                 continue;
             var rel = f.Record.Path[mtxPrefix.Length..];
             mtxByRelative[rel] = f;
-            mtxByNormalized.TryAdd(MtxCatalog.NormalizeRelPath(rel), f);
+            mtxByNormalizedRel.TryAdd(MtxCatalog.NormalizeRelPath(rel), f);
+
+            var normName = MtxCatalog.NormalizeRelPath(Path.GetFileName(rel));
+            // Only allow basename fallback when unique inside the MTX folder (null marks ambiguous).
+            if (mtxByNormalizedName.ContainsKey(normName))
+                mtxByNormalizedName[normName] = null;
+            else
+                mtxByNormalizedName[normName] = f;
         }
 
         foreach (var baseFile in GameTree.FindFiles(baseDir, exts))
@@ -163,8 +225,12 @@ public class MtxSwap : IPatch, IPatchSettings
                 continue;
             var rel = baseFile.Record.Path[basePrefix.Length..];
             if (!mtxByRelative.TryGetValue(rel, out var mtxFile)
-                && !mtxByNormalized.TryGetValue(MtxCatalog.NormalizeRelPath(rel), out mtxFile))
-                continue;
+                && !mtxByNormalizedRel.TryGetValue(MtxCatalog.NormalizeRelPath(rel), out mtxFile))
+            {
+                var normName = MtxCatalog.NormalizeRelPath(Path.GetFileName(rel));
+                if (!mtxByNormalizedName.TryGetValue(normName, out mtxFile) || mtxFile is null)
+                    continue;
+            }
 
             var replacement = ReadOriginalOrCurrent(mtxFile.Record, backup);
             plan.Add(baseFile, _ => replacement);
@@ -187,6 +253,43 @@ public class MtxSwap : IPatch, IPatchSettings
             var replacement = ReadOriginalOrCurrent(mtxAtl.Record, backup);
             plan.Add(baseAtl, _ => replacement);
         }
+    }
+
+    private static void CollectGearSwap(DirectoryNode root, PatchPlan plan, MtxGearSwap gear, BackupStore? backup)
+    {
+        var src = GameTree.FindFile(root, gear.SourceBodyAo);
+        if (src is null)
+            return;
+
+        byte[]? targetBytes = null;
+        if (!string.IsNullOrWhiteSpace(gear.TargetBodyAo))
+        {
+            var dst = GameTree.FindFile(root, gear.TargetBodyAo);
+            if (dst is not null && dst.Record != src.Record)
+                targetBytes = ReadOriginalOrCurrent(dst.Record, backup);
+        }
+
+        string? wingPath = null;
+        if (!string.IsNullOrWhiteSpace(gear.BackAttachmentAo))
+        {
+            var wingNode = GameTree.FindFile(root, gear.BackAttachmentAo);
+            if (wingNode is not null)
+                wingPath = wingNode.Record.Path;
+        }
+
+        if (targetBytes is null && wingPath is null)
+            return;
+
+        plan.Add(src, current =>
+        {
+            var startingBytes = targetBytes ?? current;
+            if (wingPath is null)
+                return startingBytes;
+
+            var text = Encoding.Unicode.GetString(startingBytes);
+            var updated = AoFile.AddAttachedAnimatedObject(text, "wings_attachment", wingPath);
+            return Utf16.WithBom(updated);
+        });
     }
 
     private static byte[] ReadOriginalOrCurrent(FileRecord record, BackupStore? backup)
@@ -222,6 +325,21 @@ public class MtxSwap : IPatch, IPatchSettings
             settings["skills"] = skills;
         }
 
+        if (GearSwaps.Count > 0)
+        {
+            var gear = new JsonArray();
+            foreach (var g in GearSwaps)
+            {
+                var obj = new JsonObject { ["source"] = g.SourceBodyAo };
+                if (!string.IsNullOrWhiteSpace(g.TargetBodyAo))
+                    obj["target"] = g.TargetBodyAo;
+                if (!string.IsNullOrWhiteSpace(g.BackAttachmentAo))
+                    obj["wings"] = g.BackAttachmentAo;
+                gear.Add(obj);
+            }
+            settings["gear"] = gear;
+        }
+
         if (CustomSwaps.Count > 0)
         {
             var custom = new JsonArray();
@@ -248,6 +366,23 @@ public class MtxSwap : IPatch, IPatchSettings
             }
         }
 
+        if (settings["gear"] is JsonArray gear)
+        {
+            foreach (var item in gear.OfType<JsonObject>())
+            {
+                if (item["source"] is not JsonValue s || !s.TryGetValue<string>(out var src) || string.IsNullOrWhiteSpace(src))
+                    continue;
+                string? target = item["target"] is JsonValue t && t.TryGetValue<string>(out var tv) && !string.IsNullOrWhiteSpace(tv)
+                    ? tv.Trim().Replace('\\', '/').ToLowerInvariant()
+                    : null;
+                string? wings = item["wings"] is JsonValue w && w.TryGetValue<string>(out var wv) && !string.IsNullOrWhiteSpace(wv)
+                    ? wv.Trim().Replace('\\', '/').ToLowerInvariant()
+                    : null;
+                if (target is not null || wings is not null)
+                    GearSwaps.Add(new MtxGearSwap(src.Trim().Replace('\\', '/').ToLowerInvariant(), target, wings));
+            }
+        }
+
         if (settings["custom"] is JsonArray custom)
         {
             foreach (var item in custom.OfType<JsonObject>())
@@ -268,6 +403,7 @@ public class MtxSwap : IPatch, IPatchSettings
     {
         SelectedPortalAo = null;
         SkillSwaps.Clear();
+        GearSwaps.Clear();
         CustomSwaps.Clear();
     }
 }

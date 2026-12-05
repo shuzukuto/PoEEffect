@@ -98,13 +98,32 @@ public static class PatchRunner
         // Restoring alone needs no tree: files are found by path hash, and the index may be opened without paths.
         var root = patches.Count > 0 ? index.BuildTree(true) : null;
         var withoutFiles = new List<IPatch>();
-        foreach (var patch in patches)
+
+        // Protect any MTX folders actively used by MtxSwap so the Mtx cleaner never strips their particles/trails.
+        var mtxCleaners = patches.OfType<Mtx>().ToList();
+        var protectedPrefixes = patches.OfType<MtxSwap>().SelectMany(s => s.GetProtectedPrefixes()).ToHashSet(StringComparer.Ordinal);
+        foreach (var cleaner in mtxCleaners)
         {
-            var before = plan.TransformCount;
-            patch.Collect(root!, plan);
-            // Either the other game is selected, or a game update moved or renamed the files.
-            if (plan.TransformCount == before)
-                withoutFiles.Add(patch);
+            cleaner.TransientProtectedPrefixes.Clear();
+            foreach (var prefix in protectedPrefixes)
+                cleaner.TransientProtectedPrefixes.Add(prefix);
+        }
+
+        try
+        {
+            foreach (var patch in patches)
+            {
+                var before = plan.TransformCount;
+                patch.Collect(root!, plan);
+                // Either the other game is selected, or a game update moved or renamed the files.
+                if (plan.TransformCount == before)
+                    withoutFiles.Add(patch);
+            }
+        }
+        finally
+        {
+            foreach (var cleaner in mtxCleaners)
+                cleaner.TransientProtectedPrefixes.Clear();
         }
 
         var store = BackupStore.Open(game);

@@ -93,6 +93,7 @@ public partial class MainWindow : Window, IWindowServices
         }
         Hide();
         vm.SaveSettings();
+        vm.Cleanup();
     }
 
     public async Task<string?> PickGameFileAsync(string? currentPath)

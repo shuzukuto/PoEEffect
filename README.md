@@ -19,7 +19,7 @@ PoeRedux edits the files of Path of Exile and Path of Exile 2 to change what the
 | Screen Filters | Turns off dark screen edges, background blur and gray-out. | both |
 | Particles, Effects | Remove particle and skill effects. Boss mechanics and dangerous ground are kept, and the list of kept folders can be changed. | both |
 | Microtransactions | Clean or mute shop cosmetics by category (Soft mode removes particles/lights/trails, Full mode also hides models; optional SoundEvents muting for noisy pets/MTX). Portals, map devices, waypoints and hideout stash stay visible by default. | both |
-| MTX Swapper | Swap your default town/map portal, matching skill/timeline (`.atl`) effects, or individual effect files to other MTX variants directly from your GGPK. | PoE 1 |
+| MTX Swapper | Swap your default town/map portal, matching skill/timeline (`.atl`) effects, class-scoped body armour & wings/cloaks, or individual effect files to MTX variants directly from your GGPK (with 2D icons and cached catalog). Active swaps are automatically protected from the Microtransactions cleaner. | PoE 1 |
 | Corpses | Hides bodies a second after monsters die. | PoE 1 |
 | Delirium | Removes the Delirium fog and its ash. | both |
 | Loading Screen | Hides the loading screen picture, tip and area name. | both |

@@ -244,6 +244,11 @@ public class Mtx : FolderSweepPatch
     public bool MuteSounds { get; set; }
     public HashSet<string> DisabledCategories { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Temporary MTX prefixes protected during a single Apply pass because <see cref="MtxSwap"/> actively uses them.
+    /// </summary>
+    internal HashSet<string> TransientProtectedPrefixes { get; } = new(StringComparer.Ordinal);
+
     public bool IsCategoryEnabled(string categoryId) => !DisabledCategories.Contains(categoryId);
 
     public void SetCategoryEnabled(string categoryId, bool enabled)
@@ -287,6 +292,9 @@ public class Mtx : FolderSweepPatch
             foreach (var file in GameTree.FindFiles(GameTree.FindDirectory(root, dirRoot), exts))
             {
                 var path = file.Record.Path;
+                if (TransientProtectedPrefixes.Any(p => path.StartsWith(p, StringComparison.Ordinal)))
+                    continue;
+
                 if (Kept.Any(k => path.StartsWith(k, StringComparison.Ordinal)))
                 {
                     if (MuteSounds && IsAo(file))

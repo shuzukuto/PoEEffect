@@ -20,7 +20,7 @@ public static class PatchNotes
         "particles" => "Empties the particle files (.pet, .trl) under metadata/particles, except in the folders kept below.",
         "effects" => "Removes the visible parts of skill effect files (.ao) under metadata/effects/spells, except in the folders kept below.",
         "mtx" => "Hides or mutes shop cosmetic effects by category under metadata/effects/microtransactions and metadata/pet, except in the kept folders below.",
-        "mtx-swap" => "Replaces your default portal, selected skill effects, or custom asset files with MTX versions from the game files (PoE 1).",
+        "mtx-swap" => "Replaces your default portal, skill effects, class-scoped body armour & wings, or custom asset files with MTX from your game files (PoE 1). Active swaps are automatically protected from the Microtransactions cleaner.",
         "corpse" => "Adds two events to metadata/monsters/monster.ot: a monster that appears already dead is not drawn, and a monster that dies stops being drawn a second later. A revived monster is drawn again.",
         "delirium" => "Replaces the Delirium fog and ash objects in metadata/effects/environment/league_affliction with empty ones.",
         "loading-screen" => "Adds visible = false to every element of the loading screen layouts in metadata/ui/loadingstate.",

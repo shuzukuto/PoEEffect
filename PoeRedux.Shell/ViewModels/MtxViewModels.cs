@@ -144,45 +144,104 @@ public sealed record SkillGroupItem(SkillSwapGroup Group, Bitmap? Icon, IReadOnl
     public override string ToString() => DisplayName;
 }
 
+public sealed record CharacterClassOption(string Code, string DisplayName)
+{
+    public override string ToString() => DisplayName;
+}
+
+public sealed record BodyArmourItem(BodyArmourOption Option, Bitmap? Icon)
+{
+    public string Name => Option.Name;
+    public string ClassCode => Option.ClassCode;
+    public string AoPath => Option.AoPath;
+    public override string ToString() => Name;
+}
+
+public sealed record BackAttachmentItem(string Name, string? AoPath, Bitmap? Icon)
+{
+    public override string ToString() => Name;
+}
+
 public sealed record SkillSwapEntryViewModel(string SourceKey, string SkillName, string VariantName, string TargetKey, Bitmap? Icon = null);
+
+public sealed record GearSwapEntryViewModel(MtxGearSwap Raw, string SourceName, string SummaryText, Bitmap? Icon = null);
 
 public sealed partial class MtxSwapViewModel : SettingsViewModel
 {
+    private static readonly BackAttachmentItem NoBackAttachment = new("None (No wings attached)", null, null);
+
     private readonly Func<string?> _gamePath;
     private readonly Dictionary<string, Bitmap> _bitmaps = new(StringComparer.Ordinal);
     private List<PortalOptionItem> _allPortals = [];
     private List<SkillGroupItem> _allSkills = [];
+    private List<BodyArmourItem> _allBodyArmours = [];
+    private List<BackAttachmentItem> _allBackAttachments = [NoBackAttachment];
     private MtxCatalog? _catalog;
     private string? _loadedFor;
     private bool _syncingPortal;
+    private bool _disposed;
 
     public MtxSwapViewModel(MtxSwap patch, Func<string?> gamePath) : base(patch)
     {
         Patch = patch;
         _gamePath = gamePath;
+        CharacterClasses = MtxCatalog.CharacterClasses
+            .Select(c => new CharacterClassOption(c.Code, c.DisplayName))
+            .ToList();
+        SelectedClass = CharacterClasses[0];
+        FilteredBackAttachments = _allBackAttachments;
+        SelectedBackAttachment = NoBackAttachment;
         Reload();
     }
 
     public new MtxSwap Patch { get; }
 
-    public ObservableCollection<PortalOptionItem> FilteredPortals { get; } = [];
-    public ObservableCollection<SkillGroupItem> AvailableSkills { get; } = [];
-    public ObservableCollection<SkillVariantItem> AvailableVariants { get; } = [];
-    public ObservableCollection<SkillSwapEntryViewModel> ActiveSkillSwaps { get; } = [];
-    public ObservableCollection<MtxFileSwap> ActiveCustomSwaps { get; } = [];
-    public ObservableCollection<string> BaseEffectSuggestions { get; } = [];
-    public ObservableCollection<string> MtxPathSuggestions { get; } = [];
+    public IReadOnlyList<CharacterClassOption> CharacterClasses { get; }
 
-    [ObservableProperty] public partial bool IsLoadingCatalog { get; set; }
-    [ObservableProperty] public partial string? CatalogNote { get; set; } = "Select a valid PoE 1 game file above to browse portals and skill MTX.";
+    [ObservableProperty] public partial IReadOnlyList<PortalOptionItem> FilteredPortals { get; set; } = [];
+    [ObservableProperty] public partial IReadOnlyList<SkillGroupItem> AvailableSkills { get; set; } = [];
+    [ObservableProperty] public partial IReadOnlyList<SkillVariantItem> AvailableVariants { get; set; } = [];
+    [ObservableProperty] public partial IReadOnlyList<BodyArmourItem> FilteredSourceBodyArmours { get; set; } = [];
+    [ObservableProperty] public partial IReadOnlyList<BodyArmourItem> FilteredTargetBodyArmours { get; set; } = [];
+    [ObservableProperty] public partial IReadOnlyList<BackAttachmentItem> FilteredBackAttachments { get; set; } = [];
+    [ObservableProperty] public partial IReadOnlyList<string> BaseEffectSuggestions { get; set; } = [];
+    [ObservableProperty] public partial IReadOnlyList<string> MtxPathSuggestions { get; set; } = [];
+
+    public ObservableCollection<SkillSwapEntryViewModel> ActiveSkillSwaps { get; } = [];
+    public ObservableCollection<GearSwapEntryViewModel> ActiveGearSwaps { get; } = [];
+    public ObservableCollection<MtxFileSwap> ActiveCustomSwaps { get; } = [];
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RefreshCatalogCommand))]
+    public partial bool IsLoadingCatalog { get; set; }
+
+    [ObservableProperty] public partial string? CatalogNote { get; set; } = "Select a valid PoE 1 game file above to browse portals, skills and gear MTX.";
     [ObservableProperty] public partial string PortalSearch { get; set; } = "";
     [ObservableProperty] public partial PortalOptionItem? SelectedPortal { get; set; }
 
+    [ObservableProperty] public partial string SkillSearch { get; set; } = "";
     [ObservableProperty] public partial SkillGroupItem? SelectedSkillGroup { get; set; }
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(AddSkillSwapCommand))]
     public partial SkillVariantItem? SelectedSkillVariant { get; set; }
+
+    [ObservableProperty] public partial CharacterClassOption? SelectedClass { get; set; }
+    [ObservableProperty] public partial string SourceBodySearch { get; set; } = "";
+    [ObservableProperty] public partial string TargetBodySearch { get; set; } = "";
+    [ObservableProperty] public partial string WingsSearch { get; set; } = "";
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(AddGearSwapCommand))]
+    public partial BodyArmourItem? SelectedSourceBody { get; set; }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(AddGearSwapCommand))]
+    public partial BodyArmourItem? SelectedTargetBody { get; set; }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(AddGearSwapCommand))]
+    public partial BackAttachmentItem? SelectedBackAttachment { get; set; }
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(AddCustomSwapCommand))]
@@ -221,7 +280,7 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
     {
         get
         {
-            var count = (HasSelectedPortal ? 1 : 0) + Patch.SkillSwaps.Count + Patch.CustomSwaps.Count;
+            var count = (HasSelectedPortal ? 1 : 0) + Patch.SkillSwaps.Count + Patch.GearSwaps.Count + Patch.CustomSwaps.Count;
             return count switch
             {
                 0 => "None",
@@ -232,6 +291,11 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
     }
 
     partial void OnPortalSearchChanged(string value) => RefreshPortalList();
+    partial void OnSkillSearchChanged(string value) => RefreshSkillList();
+    partial void OnSelectedClassChanged(CharacterClassOption? value) => RefreshBodyArmourLists();
+    partial void OnSourceBodySearchChanged(string value) => RefreshSourceBodyList();
+    partial void OnTargetBodySearchChanged(string value) => RefreshTargetBodyList();
+    partial void OnWingsSearchChanged(string value) => RefreshWingsList();
 
     partial void OnSelectedPortalChanged(PortalOptionItem? value)
     {
@@ -248,16 +312,15 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
 
     partial void OnSelectedSkillGroupChanged(SkillGroupItem? value)
     {
-        AvailableVariants.Clear();
         OnPropertyChanged(nameof(SelectedSkillIcon));
         if (value is null)
         {
+            AvailableVariants = [];
             SelectedSkillVariant = null;
             OnPropertyChanged(nameof(HasSkillPreview));
             return;
         }
-        foreach (var variant in value.Variants)
-            AvailableVariants.Add(variant);
+        AvailableVariants = value.Variants;
 
         if (Patch.SkillSwaps.TryGetValue(value.SourceKey, out var configuredTarget))
             SelectedSkillVariant = value.Variants.FirstOrDefault(v => v.TargetKey.Equals(configuredTarget, StringComparison.OrdinalIgnoreCase))
@@ -318,6 +381,45 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
         }
     }
 
+    private bool CanAddGearSwap()
+    {
+        if (SelectedSourceBody is null)
+            return false;
+        var hasTargetBody = SelectedTargetBody is not null
+            && !string.Equals(SelectedSourceBody.AoPath, SelectedTargetBody.AoPath, StringComparison.OrdinalIgnoreCase);
+        var hasWings = !string.IsNullOrWhiteSpace(SelectedBackAttachment?.AoPath);
+        return hasTargetBody || hasWings;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanAddGearSwap))]
+    private void AddGearSwap()
+    {
+        if (SelectedSourceBody is null)
+            return;
+        var targetBody = SelectedTargetBody is not null
+            && !string.Equals(SelectedSourceBody.AoPath, SelectedTargetBody.AoPath, StringComparison.OrdinalIgnoreCase)
+            ? SelectedTargetBody.AoPath
+            : null;
+        var wings = string.IsNullOrWhiteSpace(SelectedBackAttachment?.AoPath) ? null : SelectedBackAttachment.AoPath;
+        if (targetBody is null && wings is null)
+            return;
+
+        Patch.GearSwaps.RemoveAll(g => g.SourceBodyAo.Equals(SelectedSourceBody.AoPath, StringComparison.OrdinalIgnoreCase));
+        Patch.GearSwaps.Add(new MtxGearSwap(SelectedSourceBody.AoPath, targetBody, wings));
+        RefreshGearSwaps();
+        NotifyChanged();
+    }
+
+    [RelayCommand]
+    private void RemoveGearSwap(GearSwapEntryViewModel entry)
+    {
+        if (Patch.GearSwaps.Remove(entry.Raw))
+        {
+            RefreshGearSwaps();
+            NotifyChanged();
+        }
+    }
+
     private static string NormalizeGamePath(string path) => path.Trim().Replace('\\', '/').ToLowerInvariant();
 
     private bool CanAddCustomSwap()
@@ -352,6 +454,11 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
         }
     }
 
+    private bool CanRefreshCatalog() => !IsLoadingCatalog && _gamePath() is not null;
+
+    [RelayCommand(CanExecute = nameof(CanRefreshCatalog))]
+    private Task RefreshCatalogAsync() => LoadCatalogCoreAsync(forceRescan: true);
+
     public override void Reload()
     {
         SyncSelectedPortal();
@@ -359,31 +466,38 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
         OnPropertyChanged(nameof(SelectedPortalIcon));
         OnPropertyChanged(nameof(SelectedPortalDisplay));
         RefreshSkillSwaps();
+        RefreshGearSwaps();
         RefreshCustomSwaps();
     }
 
-    public async Task LoadCatalogAsync()
+    public Task LoadCatalogAsync() => LoadCatalogCoreAsync(forceRescan: false);
+
+    private async Task LoadCatalogCoreAsync(bool forceRescan)
     {
         var path = _gamePath();
         if (path is null)
         {
-            CatalogNote = "Select a valid PoE 1 game file above to browse portals and skill MTX.";
+            CatalogNote = "Select a valid PoE 1 game file above to browse portals, skills and gear MTX.";
+            RefreshCatalogCommand.NotifyCanExecuteChanged();
             return;
         }
-        if (path == _loadedFor || IsLoadingCatalog)
+        if ((!forceRescan && path == _loadedFor) || IsLoadingCatalog)
             return;
 
         IsLoadingCatalog = true;
-        CatalogNote = "Scanning GGPK for portals, skill effects and icons…";
+        CatalogNote = forceRescan
+            ? "Rescanning GGPK for portals, skills, gear and icons…"
+            : "Loading MTX catalog…";
         try
         {
-            var catalog = await Task.Run(() => MtxCatalog.Load(path));
+            var catalog = await Task.Run(() => MtxCatalog.Load(path, useCache: !forceRescan));
+            if (_disposed)
+                return;
+
             _catalog = catalog;
             _loadedFor = path;
 
-            foreach (var bmp in _bitmaps.Values)
-                bmp.Dispose();
-            _bitmaps.Clear();
+            DisposeBitmaps();
             foreach (var (iconPath, dds) in catalog.Icons)
                 _bitmaps[iconPath] = DdsBitmapLoader.ToBitmap(dds);
 
@@ -401,30 +515,34 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
                     s.Variants.Select(v => new SkillVariantItem(v, IconOf(v.IconPath))).ToList()))
                 .ToList();
 
-            BaseEffectSuggestions.Clear();
-            foreach (var p in catalog.BaseEffectPaths)
-                BaseEffectSuggestions.Add(p);
+            _allBodyArmours = catalog.BodyArmours
+                .Select(b => new BodyArmourItem(b, IconOf(b.IconPath)))
+                .ToList();
 
-            MtxPathSuggestions.Clear();
-            foreach (var p in catalog.MtxPaths)
-                MtxPathSuggestions.Add(p);
+            _allBackAttachments =
+            [
+                NoBackAttachment,
+                .. catalog.BackAttachments.Select(c => new BackAttachmentItem(c.Name, c.AoPath, IconOf(c.IconPath))),
+            ];
 
-            AvailableSkills.Clear();
-            foreach (var skill in _allSkills)
-                AvailableSkills.Add(skill);
-            SelectedSkillGroup = AvailableSkills.FirstOrDefault();
+            BaseEffectSuggestions = catalog.BaseEffectPaths;
+            MtxPathSuggestions = catalog.MtxPaths;
 
             RefreshPortalList();
+            RefreshSkillList();
+            RefreshBodyArmourLists();
+            RefreshWingsList();
             Reload();
-            CatalogNote = $"{catalog.Portals.Count} portals, {catalog.Skills.Count} swappable skills ({_bitmaps.Count} icons loaded).";
+            CatalogNote = $"{catalog.Portals.Count} portals, {catalog.Skills.Count} skills, {catalog.BackAttachments.Count} wings/cloaks ({_bitmaps.Count} icons).";
         }
         catch (Exception e)
         {
-            CatalogNote = "Could not scan MTX catalog: " + e.Message;
+            CatalogNote = "Could not load MTX catalog: " + e.Message;
         }
         finally
         {
             IsLoadingCatalog = false;
+            RefreshCatalogCommand.NotifyCanExecuteChanged();
         }
     }
 
@@ -433,25 +551,70 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
         _syncingPortal = true;
         try
         {
-            FilteredPortals.Clear();
-            if (_allPortals.Count == 0)
-                return;
             var q = PortalSearch.Trim();
-            foreach (var portal in _allPortals)
-            {
-                if (q.Length == 0
-                    || portal.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
-                    || portal.AoPath.Contains(q, StringComparison.OrdinalIgnoreCase))
-                {
-                    FilteredPortals.Add(portal);
-                }
-            }
+            FilteredPortals = q.Length == 0
+                ? _allPortals
+                : _allPortals.Where(p => p.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
             SyncSelectedPortal();
         }
         finally
         {
             _syncingPortal = false;
         }
+    }
+
+    private void RefreshSkillList()
+    {
+        var q = SkillSearch.Trim();
+        var filtered = q.Length == 0
+            ? _allSkills
+            : _allSkills.Where(s =>
+                s.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || s.Variants.Any(v => v.Name.Contains(q, StringComparison.OrdinalIgnoreCase))).ToList();
+        AvailableSkills = filtered;
+        if (SelectedSkillGroup is null || !filtered.Contains(SelectedSkillGroup))
+            SelectedSkillGroup = filtered.FirstOrDefault();
+    }
+
+    private void RefreshBodyArmourLists()
+    {
+        RefreshSourceBodyList();
+        RefreshTargetBodyList();
+    }
+
+    private void RefreshSourceBodyList()
+    {
+        var cls = SelectedClass?.Code ?? "int";
+        var q = SourceBodySearch.Trim();
+        var filtered = _allBodyArmours
+            .Where(b => b.ClassCode == cls && (q.Length == 0 || b.Name.Contains(q, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        FilteredSourceBodyArmours = filtered;
+        if (SelectedSourceBody is null || !filtered.Contains(SelectedSourceBody))
+            SelectedSourceBody = filtered.FirstOrDefault();
+    }
+
+    private void RefreshTargetBodyList()
+    {
+        var cls = SelectedClass?.Code ?? "int";
+        var q = TargetBodySearch.Trim();
+        var filtered = _allBodyArmours
+            .Where(b => b.ClassCode == cls && (q.Length == 0 || b.Name.Contains(q, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        FilteredTargetBodyArmours = filtered;
+        if (SelectedTargetBody is null || !filtered.Contains(SelectedTargetBody))
+            SelectedTargetBody = filtered.FirstOrDefault();
+    }
+
+    private void RefreshWingsList()
+    {
+        var q = WingsSearch.Trim();
+        var filtered = q.Length == 0
+            ? _allBackAttachments
+            : _allBackAttachments.Where(w => w.AoPath is null || w.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+        FilteredBackAttachments = filtered;
+        if (SelectedBackAttachment is null || !filtered.Contains(SelectedBackAttachment))
+            SelectedBackAttachment = filtered.FirstOrDefault();
     }
 
     private void SyncSelectedPortal()
@@ -484,6 +647,40 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
         }
     }
 
+    private void RefreshGearSwaps()
+    {
+        ActiveGearSwaps.Clear();
+        foreach (var gear in Patch.GearSwaps)
+        {
+            var srcItem = _allBodyArmours.FirstOrDefault(b => b.AoPath.Equals(gear.SourceBodyAo, StringComparison.OrdinalIgnoreCase));
+            var dstItem = gear.TargetBodyAo is not null
+                ? _allBodyArmours.FirstOrDefault(b => b.AoPath.Equals(gear.TargetBodyAo, StringComparison.OrdinalIgnoreCase))
+                : null;
+            var wingItem = gear.BackAttachmentAo is not null
+                ? _allBackAttachments.FirstOrDefault(w => string.Equals(w.AoPath, gear.BackAttachmentAo, StringComparison.OrdinalIgnoreCase))
+                : null;
+
+            var srcName = srcItem is not null
+                ? $"{srcItem.Name} ({ClassLabel(srcItem.ClassCode)})"
+                : FormatAoFileName(gear.SourceBodyAo);
+
+            var parts = new List<string>(2);
+            if (gear.TargetBodyAo is not null)
+                parts.Add(dstItem?.Name ?? FormatAoFileName(gear.TargetBodyAo));
+            if (gear.BackAttachmentAo is not null)
+                parts.Add("+ " + (wingItem?.Name ?? FormatAoFileName(gear.BackAttachmentAo)));
+
+            var icon = dstItem?.Icon ?? wingItem?.Icon ?? srcItem?.Icon;
+            ActiveGearSwaps.Add(new GearSwapEntryViewModel(gear, srcName, string.Join(" ", parts), icon));
+        }
+    }
+
+    private static string ClassLabel(string code) =>
+        MtxCatalog.CharacterClasses.FirstOrDefault(c => c.Code == code).DisplayName ?? code;
+
+    private static string FormatAoFileName(string path) =>
+        MtxCatalog.FormatName(Path.GetFileNameWithoutExtension(path.TrimEnd('/')));
+
     private static string FormatSkillKey(string sourceKey)
     {
         if (sourceKey.StartsWith("spell:", StringComparison.Ordinal))
@@ -505,5 +702,18 @@ public sealed partial class MtxSwapViewModel : SettingsViewModel
         ActiveCustomSwaps.Clear();
         foreach (var swap in Patch.CustomSwaps)
             ActiveCustomSwaps.Add(swap);
+    }
+
+    private void DisposeBitmaps()
+    {
+        foreach (var bmp in _bitmaps.Values)
+            bmp.Dispose();
+        _bitmaps.Clear();
+    }
+
+    public override void Dispose()
+    {
+        _disposed = true;
+        DisposeBitmaps();
     }
 }

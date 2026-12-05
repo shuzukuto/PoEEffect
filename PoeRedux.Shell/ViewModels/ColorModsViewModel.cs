@@ -101,7 +101,7 @@ public sealed partial class ModLineViewModel : ObservableObject
 
     public ModGroupViewModel Group
     {
-        get => _owner.Groups.First(g => g.Id == Choice.Group);
+        get => _owner.GroupById(Choice.Group);
         set
         {
             if (value is null || value.Id == Choice.Group)
@@ -146,11 +146,13 @@ public enum LineFilter
 public sealed partial class ColorModsViewModel : SettingsViewModel
 {
     private readonly List<ModLineViewModel>? _lines;
+    private readonly Dictionary<string, ModGroupViewModel> _groupsById;
 
     public ColorModsViewModel(ColorMods patch) : base(patch)
     {
         Patch = patch;
         Groups = patch.Groups.Select(g => new ModGroupViewModel(g, GroupChanged)).ToList();
+        _groupsById = Groups.ToDictionary(g => g.Id, StringComparer.Ordinal);
         Lines = _lines = patch.Lines.Select(l => new ModLineViewModel(l, this)).ToList();
         ItemName = patch.Game == PoeGame.PoE2 ? "Waystone (Tier 15)" : "Cemetery Map";
         TierLine = patch.Game == PoeGame.PoE2 ? "Waystone Tier: 15" : "Map Tier: 16";
@@ -160,8 +162,14 @@ public sealed partial class ColorModsViewModel : SettingsViewModel
     public new ColorMods Patch { get; }
     public IReadOnlyList<ModLineViewModel> Lines { get; }
     public IReadOnlyList<ModGroupViewModel> Groups { get; }
-    public ObservableCollection<object> VisibleItems { get; } = [];
+
+    [ObservableProperty]
+    public partial IReadOnlyList<object> VisibleItems { get; set; } = [];
+
     public ObservableCollection<ModLineViewModel> PreviewLines { get; } = [];
+
+    internal ModGroupViewModel GroupById(string id) =>
+        _groupsById.TryGetValue(id, out var g) ? g : Groups[0];
 
     /// <summary>
     /// The item the preview imitates. PoE 2 names waystones by tier; PoE 1 maps carry an area name, and Cemetery Map is
@@ -222,14 +230,15 @@ public sealed partial class ColorModsViewModel : SettingsViewModel
         var shown = Lines.Where(l =>
             MatchesFilter(l)
             && words.All(w => l.Text.Contains(w, StringComparison.OrdinalIgnoreCase) || l.Key.Contains(w, StringComparison.OrdinalIgnoreCase)));
-        VisibleItems.Clear();
+        var items = new List<object>();
         foreach (var category in shown.GroupBy(l => l.Category))
         {
-            VisibleItems.Add(new ModCategoryHeader(category.Key));
+            items.Add(new ModCategoryHeader(category.Key));
             foreach (var line in category)
-                VisibleItems.Add(line);
+                items.Add(line);
         }
-        HasNoMatches = VisibleItems.Count == 0;
+        VisibleItems = items;
+        HasNoMatches = items.Count == 0;
         RebuildPreview();
     }
 
@@ -249,18 +258,41 @@ public sealed partial class ColorModsViewModel : SettingsViewModel
     // The tooltip preview: the selected line, then one colored line per group, the way the game prints them.
     private void RebuildPreview()
     {
+        var counts = new Dictionary<ModGroupViewModel, int>(Groups.Count);
+        var sampleByGroup = new Dictionary<ModGroupViewModel, ModLineViewModel>(Groups.Count);
         foreach (var g in Groups)
-            g.Count = Lines.Count(l => l.IsOn && l.Group == g);
-        var lines = new List<ModLineViewModel>();
+            counts[g] = 0;
+
+        ModLineViewModel? firstPlain = null;
+        foreach (var line in Lines)
+        {
+            if (line.IsOn)
+            {
+                var g = line.Group;
+                counts[g]++;
+                if (line != SelectedLine && !sampleByGroup.ContainsKey(g))
+                    sampleByGroup[g] = line;
+            }
+            else if (firstPlain is null && line != SelectedLine)
+            {
+                firstPlain = line;
+            }
+        }
+
+        foreach (var g in Groups)
+            g.Count = counts[g];
+
+        var lines = new List<ModLineViewModel>(7);
         if (SelectedLine is not null)
             lines.Add(SelectedLine);
         foreach (var group in Groups)
         {
-            if (Lines.FirstOrDefault(l => l.IsOn && l.Group == group && !lines.Contains(l)) is { } line)
-                lines.Add(line);
+            if (sampleByGroup.TryGetValue(group, out var sample))
+                lines.Add(sample);
         }
-        if (Lines.FirstOrDefault(l => !l.IsOn && !lines.Contains(l)) is { } plain)
-            lines.Add(plain);
+        if (firstPlain is not null)
+            lines.Add(firstPlain);
+
         PreviewLines.Clear();
         foreach (var line in lines.Take(7))
             PreviewLines.Add(line);

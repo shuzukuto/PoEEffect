@@ -21,6 +21,43 @@ internal static class AoFile
     public static string RemoveClientBlocks(string data, IReadOnlySet<string> remove, bool leaveEmptyBlocks) =>
         FilterClientBlocks(data, name => !remove.Contains(name), leaveEmptyBlocks);
 
+    /// <summary>
+    /// Adds an <c>attached_object = "bone targetAoPath"</c> entry inside the top-level <c>AttachedAnimatedObject</c>
+    /// block (or inserts a new block before <c>client</c> if none exists). Avoids duplicating an existing target path.
+    /// </summary>
+    public static string AddAttachedAnimatedObject(string data, string boneName, string targetAoPath)
+    {
+        if (data.Contains(targetAoPath, StringComparison.OrdinalIgnoreCase))
+            return data;
+
+        var newline = data.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var entryLine = $"\tattached_object = \"{boneName} {targetAoPath}\"";
+
+        if (FindTopLevelBlock(data, "AttachedAnimatedObject", out int openBrace))
+        {
+            int closeBrace = FindMatchingBrace(data, openBrace);
+            if (closeBrace > openBrace)
+            {
+                var beforeClose = data.AsSpan(openBrace + 1, closeBrace - openBrace - 1);
+                var prefix = beforeClose.Trim().Length == 0 ? newline : (beforeClose.EndsWith("\n") ? "" : newline);
+                return string.Concat(
+                    data.AsSpan(0, closeBrace),
+                    $"{prefix}{entryLine}{newline}",
+                    data.AsSpan(closeBrace));
+            }
+        }
+
+        var block = $"{newline}AttachedAnimatedObject{newline}{{{newline}{entryLine}{newline}}}{newline}";
+        if (FindTopLevelBlock(data, "client", out int clientOpen))
+        {
+            int clientNameStart = data.LastIndexOf("client", clientOpen, StringComparison.Ordinal);
+            if (clientNameStart >= 0)
+                return string.Concat(data.AsSpan(0, clientNameStart), block, newline, data.AsSpan(clientNameStart));
+        }
+
+        return data + block;
+    }
+
     private static string FilterClientBlocks(string data, Func<string, bool> shouldKeep, bool leaveEmptyBlocks)
     {
         // The client block must not be inside a string, comment or bracketed region.

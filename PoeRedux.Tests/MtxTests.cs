@@ -319,4 +319,155 @@ public class MtxTests
         Assert.Equal(1, restored.FilesRestored);
         Assert.Equal("witch_chains_base", SyntheticGame.Text(game.ReadAll()["metadata/items/armours/bodyarmours/chainsofcommand/chainsofcommandbodyint.ao"]));
     }
+
+    [Fact]
+    public void AoFile_AddAttachedAnimatedObject_InsertsIntoExistingOrNewBlockWithoutDuplicates()
+    {
+        var withEmptyBlock = "version 3\r\nAttachedAnimatedObject\r\n{\r\n}\r\nclient\r\n{\r\n}\r\n";
+        var added = AoFile.AddAttachedAnimatedObject(withEmptyBlock, "wings_attachment", "metadata/items/armours/capes/seraphbattlewingsheld.ao");
+        Assert.Contains("attached_object = \"wings_attachment metadata/items/armours/capes/seraphbattlewingsheld.ao\"", added);
+        // Adding same target again must be idempotent.
+        Assert.Equal(added, AoFile.AddAttachedAnimatedObject(added, "wings_attachment", "metadata/items/armours/capes/seraphbattlewingsheld.ao"));
+
+        var withoutBlock = "version 3\r\nclient\r\n{\r\n\tSkinMesh {}\r\n}\r\n";
+        var inserted = AoFile.AddAttachedAnimatedObject(withoutBlock, "wings_attachment", "metadata/items/armours/capes/seraphbattlewingsheld.ao");
+        Assert.Contains("AttachedAnimatedObject", inserted);
+        Assert.True(inserted.IndexOf("AttachedAnimatedObject", StringComparison.Ordinal) < inserted.IndexOf("client", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void MtxCatalog_DetectsSuffixSkillsBodyArmoursWingsAndCleanPortals()
+    {
+        string[] paths =
+        [
+            "metadata/effects/microtransactions/town_portals/chronomancerportal/ao/chronomancerportal.ao",
+            "metadata/effects/microtransactions/town_portals/blendedportal/skeletonportal.ao",
+            "metadata/effects/microtransactions/town_portals/blendedportal/chromeportal.ao",
+            "metadata/effects/spells/cyclone/cyclone.ao",
+            "metadata/effects/microtransactions/spells/celestial_cyclone/cyclone.ao",
+            "metadata/effects/spells/blight/blightchannelling.ao",
+            "metadata/effects/microtransactions/spells/scientistblight/blightchannelling.ao",
+            "metadata/items/armours/bodyarmours/chainsofcommand/chainsofcommandbodyint.ao",
+            "metadata/items/armours/bodyarmours/necrolord/stygian/necrolordstygianbodyint.ao",
+            "metadata/items/armours/capes/seraphbattlewingsheld.ao",
+        ];
+
+        var catalog = MtxCatalog.BuildFromPaths(paths);
+
+        Assert.Contains(catalog.Portals, p => p.Name == "Chronomancer Portal");
+        Assert.Contains(catalog.Portals, p => p.Name == "Skeleton Portal");
+        Assert.Contains(catalog.Portals, p => p.Name == "Chrome Portal");
+        Assert.DoesNotContain(catalog.Portals, p => p.Name == "Ao");
+
+        Assert.Contains(catalog.Skills, s => s.SourceKey == "spell:cyclone" && s.Variants.Any(v => v.Name == "Celestial"));
+        Assert.Contains(catalog.Skills, s => s.SourceKey == "spell:blight" && s.Variants.Any(v => v.Name == "Scientist"));
+        Assert.Contains(catalog.BodyArmours, b => b.ClassCode == "int" && b.AoPath.EndsWith("chainsofcommandbodyint.ao"));
+        Assert.Contains(catalog.BackAttachments, c => c.AoPath.EndsWith("seraphbattlewingsheld.ao"));
+    }
+
+    [Fact]
+    public void MtxSwap_GearSwapWithWings_SwapsArmourAndInjectsWingsAttachment()
+    {
+        var baseArmour = "version 3\r\nextends \"Metadata/SkinBodyArmour\"\r\nAttachedAnimatedObject\r\n{\r\n}\r\nclient\r\n{\r\n\tSkinMesh { skin = \"base.sm\" }\r\n}\r\n";
+        var mtxArmour = "version 3\r\nextends \"Metadata/SkinBodyArmour\"\r\nAttachedAnimatedObject\r\n{\r\n\tattached_object = \"Spine1 skirt.ao\"\r\n}\r\nclient\r\n{\r\n\tSkinMesh { skin = \"mtx.sm\" }\r\n}\r\n";
+        var files = new Dictionary<string, byte[]>
+        {
+            ["metadata/items/armours/bodyarmours/chainsofcommand/chainsofcommandbodyint.ao"] = SyntheticGame.Utf16(baseArmour),
+            ["metadata/items/armours/bodyarmours/necrolord/stygian/necrolordstygianbodyint.ao"] = SyntheticGame.Utf16(mtxArmour),
+            ["metadata/items/armours/capes/seraphbattlewingsheld.ao"] = SyntheticGame.Utf16("wings_ao"),
+        };
+
+        using var game = new SyntheticGame(files);
+        var swap = new MtxSwap();
+        swap.GearSwaps.Add(new MtxGearSwap(
+            "metadata/items/armours/bodyarmours/chainsofcommand/chainsofcommandbodyint.ao",
+            "metadata/items/armours/bodyarmours/necrolord/stygian/necrolordstygianbodyint.ao",
+            "metadata/items/armours/capes/seraphbattlewingsheld.ao"));
+
+        Apply(game, swap);
+        var outText = SyntheticGame.Text(game.ReadAll()["metadata/items/armours/bodyarmours/chainsofcommand/chainsofcommandbodyint.ao"]);
+        Assert.Contains("mtx.sm", outText);
+        Assert.Contains("Spine1 skirt.ao", outText);
+        Assert.Contains("attached_object = \"wings_attachment metadata/items/armours/capes/seraphbattlewingsheld.ao\"", outText);
+
+        // Settings round-trip for GearSwaps
+        var saved = swap.SaveSettings()!;
+        var loaded = new MtxSwap();
+        loaded.LoadSettings(saved);
+        Assert.Single(loaded.GearSwaps);
+        Assert.Equal("metadata/items/armours/capes/seraphbattlewingsheld.ao", loaded.GearSwaps[0].BackAttachmentAo);
+    }
+
+    [Fact]
+    public void MtxSwap_ActiveSwapsProtectedFromMtxCleaner()
+    {
+        var files = new Dictionary<string, byte[]>
+        {
+            ["metadata/effects/spells/lightning_tendrils_new/beam.ao"] = SyntheticGame.Utf16("base_beam"),
+            ["metadata/effects/microtransactions/spells/lightning_tendrils/automaton/beam.ao"] = SyntheticGame.Utf16(SampleAo),
+            ["metadata/effects/microtransactions/spells/lightning_tendrils/automaton/fx/beam_start.pet"] = SyntheticGame.Utf16("automaton_pet_data"),
+            ["metadata/effects/microtransactions/spells/unrelated_mtx/spark.pet"] = SyntheticGame.Utf16("unrelated_pet_data"),
+        };
+
+        using var game = new SyntheticGame(files);
+        var cleaner = new Mtx { Mode = MtxStripMode.Full };
+        var swap = new MtxSwap();
+        swap.SkillSwaps["spell:lightning_tendrils_new"] = "metadata/effects/microtransactions/spells/lightning_tendrils/automaton/";
+
+        Apply(game, cleaner, swap);
+
+        var all = game.ReadAll();
+        // Active swapped MTX particles MUST stay intact even with Mtx cleaner enabled!
+        Assert.Equal("automaton_pet_data", SyntheticGame.Text(all["metadata/effects/microtransactions/spells/lightning_tendrils/automaton/fx/beam_start.pet"]));
+        // Swapped base skill receives unstripped MTX .ao.
+        Assert.Contains("ParticleEffects", SyntheticGame.Text(all["metadata/effects/spells/lightning_tendrils_new/beam.ao"]));
+        // Unrelated MTX is still stripped by Mtx cleaner.
+        Assert.Equal("0", SyntheticGame.Text(all["metadata/effects/microtransactions/spells/unrelated_mtx/spark.pet"]));
+    }
+
+    [Fact]
+    public void MtxCatalogCache_SaveAndLoad_RoundTripsAndInvalidatesOnFileChange()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "poeredux-cache-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+        var prevCacheDir = MtxCatalogCache.CacheDirectory;
+        try
+        {
+            MtxCatalogCache.CacheDirectory = Path.Combine(tempRoot, "cache");
+            var dummyGame = Path.Combine(tempRoot, "Content.ggpk");
+            File.WriteAllText(dummyGame, "v1");
+
+            var original = new MtxCatalog
+            {
+                Portals = [new PortalMtxOption("Celestial Portal", "a.ao", "a_map.ao", "icon.dds")],
+                Skills = [new SkillSwapGroup("spell:cyclone", "Cyclone", [new SkillMtxVariant("Celestial", "mtx/", "cyclone.dds")], "base.dds")],
+                BodyArmours = [new BodyArmourOption("Chains Of Command", "int", "chains.ao", "chains.dds")],
+                BackAttachments = [new BackAttachmentOption("Seraph Wings", "wings.ao", "wings.dds")],
+                BaseEffectPaths = ["base.ao"],
+                MtxPaths = ["mtx.ao"],
+                Icons = new Dictionary<string, DdsImage>(StringComparer.Ordinal)
+                {
+                    ["icon.dds"] = new DdsImage(1, 1, [1, 2, 3, 255]),
+                },
+            };
+
+            MtxCatalogCache.Save(dummyGame, original);
+            var hit = MtxCatalogCache.TryLoad(dummyGame);
+            Assert.NotNull(hit);
+            Assert.Equal("Celestial Portal", Assert.Single(hit.Portals).Name);
+            Assert.Equal("Cyclone", Assert.Single(hit.Skills).DisplayName);
+            Assert.Single(hit.BodyArmours);
+            Assert.Single(hit.BackAttachments);
+            Assert.Equal([1, 2, 3, 255], hit.Icons["icon.dds"].RgbaPixels);
+
+            // Modifying the game file invalidates the cache.
+            File.WriteAllText(dummyGame, "v2_updated_size");
+            Assert.Null(MtxCatalogCache.TryLoad(dummyGame));
+        }
+        finally
+        {
+            MtxCatalogCache.CacheDirectory = prevCacheDir;
+            try { Directory.Delete(tempRoot, true); } catch (IOException) { }
+        }
+    }
 }

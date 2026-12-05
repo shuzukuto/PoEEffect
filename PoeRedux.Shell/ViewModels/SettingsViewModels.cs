@@ -9,9 +9,11 @@ using System.Globalization;
 namespace PoeRedux.ViewModels;
 
 /// <summary>The right-hand panel of a patch: its settings, or only its description when it has none.</summary>
-public abstract partial class SettingsViewModel : ObservableObject
+public abstract partial class SettingsViewModel : ObservableObject, IDisposable
 {
     protected SettingsViewModel(IPatch patch) => Patch = patch;
+
+    public virtual void Dispose() { }
 
     public IPatch Patch { get; }
     public string Name => Patch.Name;
@@ -203,9 +205,11 @@ public partial class FoldersViewModel : SettingsViewModel
 
     public new FolderSweepPatch Patch { get; }
     public ObservableCollection<string> Kept { get; } = [];
-    public ObservableCollection<string> Suggestions { get; } = [];
     public string Root => Patch.Root + "/";
     public override string Summary => $"{Patch.Kept.Count} kept";
+
+    [ObservableProperty]
+    public partial IReadOnlyList<string> Suggestions { get; set; } = [];
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(AddCommand))]
@@ -254,9 +258,7 @@ public partial class FoldersViewModel : SettingsViewModel
         {
             var root = Patch.Root;
             var folders = await Task.Run(() => Services.GameIndex.ListFolders(path, root));
-            Suggestions.Clear();
-            foreach (var folder in folders)
-                Suggestions.Add(folder);
+            Suggestions = folders;
             _loadedFor = path;
             FolderListNote = null;
         }
